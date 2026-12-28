@@ -2,7 +2,7 @@
 [Setup]
 AppId={{8F0B7F5E-6C0E-4C39-9E0B-0D6A1F5B7C21}
 AppName=OpenZLD-Launcher
-AppVersion=0.24.0
+AppVersion=0.25.0
 AppPublisher=nokane57
 AppPublisherURL=https://github.com/nokane57/OpenZLD-Launcher
 DefaultDirName={localappdata}\Programs\OpenZLD-Launcher

@@ -1,4 +1,5 @@
 #include "ui.hpp"
+#include "fonts.hpp"
 #include "names.hpp"
 #include <chrono>
 #include <cmath>
@@ -65,16 +66,15 @@ Ui::Ui(SDL_Window* window, SDL_Renderer* renderer, Library& library) : window_(w
     if (SDL_GetDisplayDPI(SDL_GetWindowDisplayIndex(window), nullptr, &dpi, nullptr) == 0) scale_ = std::max(1.f, dpi / 96);
 
     ImGuiIO& io = ImGui::GetIO();
-    const auto font = [&](std::initializer_list<const char*> files) {
-        for (const char* f : files) if (fs::exists(f)) { if (system_file_.empty()) system_file_ = f; return io.Fonts->AddFontFromFileTTF(f); }
-        return static_cast<ImFont*>(nullptr);
+    const auto font = [&](FontStyle style) -> ImFont* {
+        const std::string file = utf8(system_font(style));
+        if (file.empty()) return nullptr;
+        if (system_file_.empty()) system_file_ = file;
+        return io.Fonts->AddFontFromFileTTF(file.c_str());
     };
-    ui_ = font({"C:/Windows/Fonts/segoeui.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "/usr/share/fonts/TTF/DejaVuSans.ttf",
-                "/usr/share/fonts/dejavu-sans-fonts/DejaVuSans.ttf"});
+    ui_ = font(FontStyle::Plain);
     if (!ui_) ui_ = io.Fonts->AddFontDefault();
-    bold_ = font({"C:/Windows/Fonts/seguisb.ttf", "C:/Windows/Fonts/segoeuib.ttf"});
-    title_ = font({"C:/Windows/Fonts/pala.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf", "/usr/share/fonts/TTF/DejaVuSerif.ttf"});
-    italic_ = font({"C:/Windows/Fonts/palai.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf", "/usr/share/fonts/TTF/DejaVuSerif.ttf"});
+    bold_ = font(FontStyle::Bold), title_ = font(FontStyle::Title), italic_ = font(FontStyle::Italic);
     if (!bold_) bold_ = ui_;
     if (!title_) title_ = ui_;
     if (!italic_) italic_ = title_;

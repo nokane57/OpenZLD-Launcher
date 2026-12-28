@@ -35,7 +35,7 @@ else()
 endif()
 
 # Parties communes à OpenZLD, à son launcher et à son logiciel d'agrandissement.
-add_library(ozld_core STATIC shared/core/hash.cpp shared/core/platform.cpp shared/core/process.cpp)
+add_library(ozld_core STATIC shared/core/fonts.cpp shared/core/hash.cpp shared/core/platform.cpp shared/core/process.cpp)
 target_include_directories(ozld_core PUBLIC shared/core)
 add_library(ozld_tool_entry STATIC shared/core/tool_entry.cpp)
 target_link_libraries(ozld_tool_entry PUBLIC ozld_core)

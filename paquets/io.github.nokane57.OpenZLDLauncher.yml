@@ -1,0 +1,20 @@
+app-id: io.github.nokane57.OpenZLDLauncher
+runtime: org.freedesktop.Platform
+runtime-version: '24.08'
+sdk: org.freedesktop.Sdk
+command: OpenZLD-Launcher
+finish-args:
+  - --share=network # moteur et compilateur, téléchargés au premier lancement
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --socket=pulseaudio
+  - --device=all # carte graphique et manettes
+modules:
+  - name: openzld-launcher
+    buildsystem: cmake-ninja
+    config-opts: [-DCMAKE_BUILD_TYPE=Release]
+    sources:
+      - type: dir
+        path: ..
+        skip: [build, .git, third_party/rt64/.git]

@@ -1,0 +1,224 @@
+// OpenZLD-Launcher [--play VERSION] [--script ÉTAPES]
+// --play : lance ce jeu sans montrer la fenêtre ; l'icône près de l'horloge permet ensuite de la rouvrir.
+// --installer : télécharge le moteur et le compilateur, sans fenêtre (voir tools.hpp).
+// Launcher : choix de la version, réglages, compilation, lancement. Il ne contient rien du jeu et le lance comme un programme séparé.
+// --script, pour les essais : « IMAGE:ordre;... » avec click:X:Y, key:NOM, drop:FICHIER, shot:FICHIER.bmp, end,
+// tray (montre l'icône), closed (échoue si la fenêtre ne s'est pas fermée)
+// et idle, qui suspend le compte des images tant qu'une opération est en cours. La fenêtre reste masquée et mesure 1280x800 ; les
+// ordres passent par les mêmes événements que la souris et le clavier. Elle ne mesure pas le PC, sauf avec --materiel : « reel », ou la
+// description d'un PC simulé (voir parse_hardware).
+#define SDL_MAIN_HANDLED
+#include "tray.hpp"
+#include "ui.hpp"
+#include <cstdio>
+#include <imgui_impl_sdl2.h>
+#include <imgui_impl_sdlrenderer2.h>
+#include <SDL_syswm.h>
+#include <sstream>
+#include <stdexcept>
+
+using namespace ozld;
+
+namespace {
+struct Step {
+    int frame = 0;
+    std::vector<std::string> words;
+};
+std::vector<Step> parse_script(const std::string& text) {
+    std::vector<Step> steps;
+    std::stringstream all(text);
+    for (std::string item; std::getline(all, item, ';');) {
+        Step step;
+        const size_t cut = item.find(':');
+        step.frame = std::stoi(item.substr(0, cut));
+        // Un chemin Windows contient « : » : shot et key prennent tout le reste.
+        std::string rest = cut == std::string::npos ? "" : item.substr(cut + 1);
+        const size_t name = rest.find(':');
+        step.words.push_back(rest.substr(0, name));
+        if (name != std::string::npos) {
+            rest = rest.substr(name + 1);
+            const size_t comma = step.words[0] == "click" ? rest.find(':') : std::string::npos;
+            step.words.push_back(rest.substr(0, comma));
+            if (comma != std::string::npos) step.words.push_back(rest.substr(comma + 1));
+        }
+        steps.push_back(std::move(step));
+    }
+    return steps;
+}
+
+void save_window(SDL_Renderer* renderer, const std::string& path) {
+    int w = 0, h = 0;
+    SDL_GetRendererOutputSize(renderer, &w, &h);
+    SDL_Surface* image = SDL_CreateRGBSurfaceWithFormat(0, w, h, 24, SDL_PIXELFORMAT_BGR24);
+    const bool ok = image && SDL_RenderReadPixels(renderer, nullptr, SDL_PIXELFORMAT_BGR24, image->pixels, image->pitch) == 0 && SDL_SaveBMP(image, path.c_str()) == 0;
+    SDL_FreeSurface(image);
+    if (!ok) throw std::runtime_error("image impossible à enregistrer : " + path);
+}
+
+// Un openzld.cfg près du launcher ou au-dessus rend l'installation portable ; sinon, tout va dans le dossier de l'utilisateur.
+Config load_config(const fs::path& programs) {
+    Config config = Config::load();
+    if (fs::exists(config.root / "openzld.cfg")) return config;
+    const fs::path before = fs::current_path();
+    fs::current_path(programs); // lancé d'ailleurs, par un raccourci par exemple
+    config = Config::load();
+    if (!fs::exists(config.root / "openzld.cfg")) {
+        const fs::path home = user_data_dir() / "OpenZLD";
+        fs::create_directories(home / "roms");
+        if (!fs::exists(home / "openzld.cfg")) write_file(home / "openzld.cfg", std::string("# Écrit par OpenZLD-Launcher.\nn64.rom_dir.windows = roms\nn64.rom_dir.linux = roms\ndata_dir = data\n"));
+        fs::current_path(home);
+        config = Config::load();
+    }
+    fs::current_path(before);
+    return config;
+}
+
+int install_main() {
+    std::setvbuf(stdout, nullptr, _IONBF, 0);
+    char* base = SDL_GetBasePath();
+    const fs::path programs = base ? from_utf8(base).parent_path() : fs::current_path();
+    SDL_free(base);
+    const Config config = load_config(programs);
+    try { require_apart_from_rom_dir(config.data_dir(), config.n64_rom_dir()); }
+    catch (const std::exception& e) { std::fprintf(stderr, "erreur : %s\n", e.what()); return 1; }
+    launcher::install_tools(config.data_dir(), programs);
+    return 0;
+}
+
+int launcher_main(const std::vector<std::string>& args) {
+    std::vector<Step> script;
+    std::string play, computer;
+    for (size_t i = 0; i < args.size(); i++) {
+        if (args[i] == "--script" && i + 1 < args.size()) script = parse_script(args[++i]);
+        else if (args[i] == "--play" && i + 1 < args.size()) play = args[++i];
+        else if (args[i] == "--materiel" && i + 1 < args.size()) computer = args[++i];
+        else throw std::runtime_error("option inconnue : " + args[i]);
+    }
+    const bool scripted = !script.empty();
+    if (!scripted && launcher::Tray::hand_over(play)) return 0; // déjà ouvert
+    launcher::Tray::identify();
+    SDL_SetHint(SDL_HINT_WINDOWS_INTRESOURCE_ICON, "1"), SDL_SetHint(SDL_HINT_WINDOWS_INTRESOURCE_ICON_SMALL, "1");
+    SDL_SetMainReady();
+    SDL_SetHint(SDL_HINT_WINDOWS_DPI_AWARENESS, scripted ? "unaware" : "permonitorv2");
+    if (scripted) SDL_setenv("SDL_AUDIODRIVER", "dummy", 0); // les essais restent silencieux
+    if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMECONTROLLER | SDL_INIT_AUDIO) && SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMECONTROLLER))
+        throw std::runtime_error(std::string("SDL : ") + SDL_GetError());
+
+    char* base = SDL_GetBasePath(); // disponible sans SDL_Init
+    const fs::path programs = base ? from_utf8(base).parent_path() : fs::current_path();
+    launcher::Library library(load_config(programs), programs);
+    SDL_free(base);
+
+    float dpi = 96;
+    if (!scripted) SDL_GetDisplayDPI(0, nullptr, &dpi, nullptr);
+    const float scale = std::max(1.f, dpi / 96);
+    SDL_Window* window = SDL_CreateWindow("OpenZLD-Launcher", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, int(1280 * scale), int(800 * scale),
+                                          SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI | (scripted || (!play.empty() && launcher::Tray::supported()) ? SDL_WINDOW_HIDDEN : 0));
+    SDL_Renderer* renderer = window ? SDL_CreateRenderer(window, -1, SDL_RENDERER_PRESENTVSYNC) : nullptr;
+    if (!renderer) throw std::runtime_error(std::string("SDL : ") + SDL_GetError());
+    SDL_SetWindowMinimumSize(window, int(900 * scale), int(640 * scale));
+    ImGui::CreateContext();
+    ImGui::GetIO().IniFilename = nullptr;
+    ImGui_ImplSDL2_InitForSDLRenderer(window, renderer);
+    ImGui_ImplSDLRenderer2_Init(renderer);
+    {
+        launcher::Ui ui(window, renderer, library);
+        size_t step = 0;
+        bool running = true, closed = !play.empty() && launcher::Tray::supported(); // closed : il ne reste que l'icône
+        std::optional<launcher::Tray> tray;
+        if (!scripted && launcher::Tray::supported()) tray.emplace();
+        if (!scripted || !computer.empty()) ui.examine(computer == "reel" ? "" : computer);
+        if (!play.empty()) ui.start_with(play);
+        const auto open = [&] { closed = false, SDL_ShowWindow(window), SDL_RestoreWindow(window), SDL_RaiseWindow(window); };
+        for (int frame = 0; running; frame++) {
+            std::string shot;
+            for (; step < script.size() && script[step].frame <= frame; step++) {
+                const auto& w = script[step].words;
+                SDL_Event e{};
+                if (w[0] == "click" && w.size() == 3) {
+                    const int x = std::stoi(w[1]), y = std::stoi(w[2]);
+                    e.motion = {SDL_MOUSEMOTION, 0, SDL_GetWindowID(window), 0, 0, x, y, 0, 0};
+                    SDL_PushEvent(&e);
+                    for (const uint32_t type : {SDL_MOUSEBUTTONDOWN, SDL_MOUSEBUTTONUP}) {
+                        e.button = {type, 0, SDL_GetWindowID(window), 0, SDL_BUTTON_LEFT, uint8_t(type == SDL_MOUSEBUTTONDOWN), 1, 0, x, y};
+                        SDL_PushEvent(&e);
+                    }
+                } else if (w[0] == "key" && w.size() == 2) {
+                    const SDL_Scancode code = SDL_GetScancodeFromName(w[1].c_str());
+                    if (code == SDL_SCANCODE_UNKNOWN) throw std::runtime_error("touche inconnue : " + w[1]);
+                    for (const uint32_t type : {SDL_KEYDOWN, SDL_KEYUP}) {
+                        e.key = {type, 0, SDL_GetWindowID(window), uint8_t(type == SDL_KEYDOWN), 0, 0, 0, {code, SDL_GetKeyFromScancode(code), 0, 0}};
+                        SDL_PushEvent(&e);
+                    }
+                } else if (w[0] == "drop" && w.size() == 2) {
+                    e.drop = {SDL_DROPFILE, 0, SDL_strdup(w[1].c_str()), SDL_GetWindowID(window)};
+                    SDL_PushEvent(&e);
+                } else if (w[0] == "shot" && w.size() == 2) shot = w[1];
+                else if (w[0] == "idle") { if (library.busy() || library.scanning() || library.adding() || ui.installing()) { frame--; break; } }
+                else if (w[0] == "tray") tray.emplace();
+                else if (w[0] == "closed") { if (!closed || !tray) throw std::runtime_error("la fenêtre aurait dû se fermer"); }
+                else if (w[0] == "end") running = false;
+                else throw std::runtime_error("ordre de script inconnu : " + w[0]);
+            }
+            for (SDL_Event e; SDL_PollEvent(&e);) {
+                if (e.type == SDL_QUIT) running = false;
+                if (!ui.swallows(e)) ImGui_ImplSDL2_ProcessEvent(&e);
+                ui.event(e);
+            }
+            const bool playing = ui.game_running();
+            if (const auto code = library.update()) ui.finished(*code);
+            if (tray) {
+                tray->games(ui.playable());
+                while (const auto order = tray->take()) {
+                    using Order = launcher::Tray::Order;
+                    if (order->kind == Order::Quit) running = false;
+                    else if (ui.game_running()) continue; // un jeu à la fois
+                    else if (order->kind == Order::Play) ui.start_with(order->id);
+                    else open();
+                }
+                if (const std::string game = ui.take_ready(); !game.empty()) {
+                    closed = true, SDL_HideWindow(window);
+                    tray->notify(game + " est prêt", "Clic droit sur cette icône pour jouer ou rouvrir le launcher.");
+                }
+                if (closed && ui.needs_window()) open();
+            }
+            if (ui.game_running()) { // le jeu a sa propre fenêtre
+                if (!(SDL_GetWindowFlags(window) & SDL_WINDOW_HIDDEN)) SDL_HideWindow(window);
+                SDL_Delay(100);
+                continue;
+            }
+            if (closed) { ui.idle(); SDL_Delay(50); continue; }
+            if (playing && !scripted) SDL_ShowWindow(window), SDL_RaiseWindow(window);
+            if (SDL_GetWindowFlags(window) & SDL_WINDOW_MINIMIZED) { SDL_Delay(50); continue; }
+            ImGui_ImplSDLRenderer2_NewFrame();
+            ImGui_ImplSDL2_NewFrame();
+            ImGui::NewFrame();
+            ui.frame();
+            ImGui::Render();
+            SDL_RenderClear(renderer);
+            ImGui_ImplSDLRenderer2_RenderDrawData(ImGui::GetDrawData(), renderer);
+            if (!shot.empty()) save_window(renderer, shot);
+            SDL_RenderPresent(renderer);
+            if (scripted) SDL_Delay(5);
+        }
+    }
+    ImGui_ImplSDLRenderer2_Shutdown();
+    ImGui_ImplSDL2_Shutdown();
+    ImGui::DestroyContext();
+    SDL_DestroyRenderer(renderer);
+    SDL_DestroyWindow(window);
+    SDL_Quit();
+    return 0;
+}
+} // namespace
+
+int ozld::tool_main(std::vector<std::string> args) {
+    try {
+        if (args == std::vector<std::string>{"--installer"}) return install_main();
+        return launcher_main(args);
+    } catch (const std::exception& e) {
+        std::fprintf(stderr, "erreur : %s\n", e.what());
+        if (args.empty()) SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "OpenZLD-Launcher", e.what(), nullptr); // aucune console à regarder
+        return 1;
+    }
+}

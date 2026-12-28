@@ -1,0 +1,13 @@
+# Rien de ce qui vient d'une ROM n'entre dans ce dépôt.
+/data/
+/roms/
+/build/
+/builds/
+/third_party/
+*.z64
+*.n64
+*.v64
+*.sav
+openzld.local.cfg
+.vs/
+CMakeUserPresets.json

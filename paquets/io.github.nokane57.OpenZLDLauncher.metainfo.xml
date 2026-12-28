@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.nokane57.OpenZLDLauncher</id>
+  <name>OpenZLD-Launcher</name>
+  <summary>Prépare et lance vos jeux OpenZLD à partir de vos propres ROM</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <developer id="io.github.nokane57"><name>nokane57</name></developer>
+  <description>
+    <p>Choisissez une ROM Nintendo 64 que vous possédez : le launcher la reconnaît, installe le moteur, traduit le jeu pour votre PC et le lance. Aucune ROM ni ressource de jeu n'est fournie.</p>
+  </description>
+  <launchable type="desktop-id">io.github.nokane57.OpenZLDLauncher.desktop</launchable>
+  <url type="homepage">https://github.com/nokane57/OpenZLD-Launcher</url>
+  <content_rating type="oars-1.1"/>
+  <releases><release version="0.24.0" date="2026-12-28"/></releases>
+</component>

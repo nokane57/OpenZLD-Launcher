@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=OpenZLD-Launcher
+GenericName=Launcher de jeux
+Comment=Prépare et lance vos jeux OpenZLD à partir de vos propres ROM
+Exec=OpenZLD-Launcher
+Icon=io.github.nokane57.OpenZLDLauncher
+Terminal=false
+Categories=Game;

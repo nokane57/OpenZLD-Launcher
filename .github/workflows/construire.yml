@@ -1,0 +1,105 @@
+name: Construire
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - run: ./tools/bibliotheques.ps1
+        shell: pwsh
+      - uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
+      - name: Compiler
+        shell: pwsh
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_POLICY_DEFAULT_CMP0091=NEW -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
+          if ($LASTEXITCODE) { exit 1 }
+          cmake --build build --target openzld
+      - name: Ouvrir la fenêtre, sans ROM
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory essai > $null
+          Copy-Item build/bin/OpenZLD-Launcher.exe, build/bin/SDL2.dll, openzld.cfg essai
+          $p = Start-Process -Wait -PassThru essai/OpenZLD-Launcher.exe -ArgumentList '--script', '60:shot:essai/fenetre.bmp;80:end'
+          if ($p.ExitCode -or -not (Test-Path essai/fenetre.bmp)) { throw "code $($p.ExitCode)" }
+      - name: Archive et installateur
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory OpenZLD-Launcher > $null
+          Copy-Item build/bin/OpenZLD-Launcher.exe, build/bin/SDL2.dll, openzld.cfg, LICENCES-TIERCES.md OpenZLD-Launcher
+          Copy-Item LICENSE OpenZLD-Launcher/LICENSE.txt
+          Compress-Archive OpenZLD-Launcher build/OpenZLD-Launcher-windows.zip
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Q paquets\windows.iss
+          if ($LASTEXITCODE) { exit 1 }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          if-no-files-found: error
+          path: |
+            build/OpenZLD-Launcher-windows.zip
+            build/OpenZLD-Launcher-Installation.exe
+      - uses: actions/upload-artifact@v4
+        with: { name: fenetre-windows, path: essai/fenetre.bmp }
+  linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Paquets
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq ninja-build libsdl2-dev libdbus-1-dev dpkg-dev xvfb fonts-dejavu-core flatpak flatpak-builder
+      - run: ./tools/bibliotheques.ps1
+        shell: pwsh
+      - name: .deb
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr
+          cmake --build build --target openzld
+          cd build && cpack
+      - name: Installer le .deb et ouvrir la fenêtre, sans ROM
+        run: |
+          sudo apt-get install -yq ./build/OpenZLD-Launcher-linux-amd64.deb
+          XDG_DATA_HOME=$PWD/essai xvfb-run -a OpenZLD-Launcher --script "60:shot:$PWD/fenetre.bmp;80:end"
+          test -s fenetre.bmp
+      - name: Flatpak
+        run: |
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          flatpak install --user -y --noninteractive flathub org.freedesktop.Platform//24.08 org.freedesktop.Sdk//24.08
+          flatpak-builder --user --disable-rofiles-fuse --repo=depot-flatpak construction-flatpak paquets/io.github.nokane57.OpenZLDLauncher.yml
+          flatpak build-bundle depot-flatpak build/OpenZLD-Launcher.flatpak io.github.nokane57.OpenZLDLauncher --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo
+      - name: Installer le Flatpak et ouvrir la fenêtre, sans ROM
+        run: |
+          flatpak install --user -y --noninteractive ./build/OpenZLD-Launcher.flatpak
+          app=io.github.nokane57.OpenZLDLauncher
+          flatpak run --command=sh $app -c 'command -v curl tar xz'
+          xvfb-run -a flatpak run --env=SDL_VIDEODRIVER=x11 $app --script '60:shot:/var/data/fenetre.bmp;80:end'
+          cp ~/.var/app/$app/data/fenetre.bmp fenetre-flatpak.bmp
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          if-no-files-found: error
+          path: |
+            build/OpenZLD-Launcher-linux-amd64.deb
+            build/OpenZLD-Launcher.flatpak
+      - uses: actions/upload-artifact@v4
+        with: { name: fenetre-linux, path: "*.bmp" }
+  publier:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [windows, linux]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { pattern: '{windows,linux}', merge-multiple: true, path: sorties }
+      - name: Publier
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd sorties
+          sha256sum * > SHA256SUMS.txt
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --title "OpenZLD-Launcher ${GITHUB_REF_NAME#v}" --notes "Launcher seul : il installe lui-même le moteur et le compilateur. Aucune ROM n'est fournie." *

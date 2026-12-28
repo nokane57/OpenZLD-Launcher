@@ -80,13 +80,13 @@ Ui::Ui(SDL_Window* window, SDL_Renderer* renderer, Library& library) : window_(w
     if (!italic_) italic_ = title_;
     system_ = {ui_, bold_, title_, italic_};
     io.FontDefault = ui_;
-    NFD_Init();
+    dialogs_ = NFD_Init() == NFD_OKAY; // Linux sans bureau : pas de fenêtre de choix
     read_mods();
 }
 
 Ui::~Ui() {
     save_settings();
-    NFD_Quit();
+    if (dialogs_) NFD_Quit();
     if (pad_) SDL_GameControllerClose(pad_);
     for (auto* p : {&background_, &former_, &cover_}) if (p->texture) SDL_DestroyTexture(p->texture);
     for (auto& [game, p] : game_pictures_) if (p.texture) SDL_DestroyTexture(p.texture);
@@ -174,11 +174,17 @@ void Ui::choose_rom() {
     const nfdu8filteritem_t filter[] = {{"ROM Nintendo 64", "z64,n64,v64"}};
     nfdu8char_t* path = nullptr;
     const std::string start = utf8(library_.config().n64_rom_dir());
+    if (!can_choose()) return;
     const nfdresult_t r = NFD_OpenDialogU8(&path, filter, 1, start.empty() || !fs::is_directory(from_utf8(start)) ? nullptr : start.c_str());
     if (r == NFD_ERROR) message("ROM impossible à choisir", NFD_GetError() ? NFD_GetError() : "");
     if (r != NFD_OKAY) return;
     library_.add(from_utf8(path));
     NFD_FreePathU8(path);
+}
+
+bool Ui::can_choose() {
+    if (!dialogs_) message("Fenêtre de choix indisponible", "Ce système n'en propose pas ici. Déposez le fichier dans la fenêtre, ou placez-le dans le dossier voulu.");
+    return dialogs_;
 }
 
 void Ui::rom_added() {
@@ -237,6 +243,7 @@ void Ui::choose_rom_dir() {
     std::string start;
     try { start = utf8(library_.config().n64_rom_dir()); } catch (const std::exception&) {}
     nfdu8char_t* path = nullptr;
+    if (!can_choose()) return;
     const nfdresult_t r = NFD_PickFolderU8(&path, start.empty() || !fs::is_directory(from_utf8(start)) ? nullptr : start.c_str());
     if (r == NFD_ERROR) message("Dossier impossible à choisir", NFD_GetError() ? NFD_GetError() : "");
     if (r != NFD_OKAY) return;
@@ -254,6 +261,7 @@ void Ui::choose_rom_dir() {
 void Ui::choose_image(fs::path& target) {
     const nfdu8filteritem_t filter[] = {{"Images", "png,jpg,jpeg,bmp"}};
     nfdu8char_t* path = nullptr;
+    if (!can_choose()) return;
     const nfdresult_t r = NFD_OpenDialogU8(&path, filter, 1, nullptr);
     if (r == NFD_ERROR) message("Image impossible à choisir", NFD_GetError() ? NFD_GetError() : "");
     if (r != NFD_OKAY) return;
@@ -1058,6 +1066,7 @@ void Ui::look_settings() {
 void Ui::choose_mod(bool folder, bool pack) {
     const nfdu8filteritem_t filter[] = {{pack ? "Pack de textures" : "Mod ou pack de textures", "zip,rtz"}};
     nfdu8char_t* path = nullptr;
+    if (!can_choose()) return;
     const nfdresult_t r = folder ? NFD_PickFolderU8(&path, nullptr) : NFD_OpenDialogU8(&path, filter, 1, nullptr);
     if (r == NFD_ERROR) message("Fichier impossible à choisir", NFD_GetError() ? NFD_GetError() : "");
     if (r != NFD_OKAY) return;

@@ -119,6 +119,8 @@ private:
     void play(const std::string& id);
     void choose_rom();
     void rom_added();
+    bool can_choose(); // faux, avec un message, si le système n'a pas de fenêtre de choix
+    bool dialogs_ = false;
     void prepare(const std::string& id); // compile si besoin, puis essaie
     void compile(const std::string& id); // installe d'abord ce qui manque
     void choose_rom_dir();

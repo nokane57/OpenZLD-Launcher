@@ -114,7 +114,8 @@ void install_tools(const fs::path& data, const fs::path& programs) {
     for (const fs::path& kept : {data / "moteur" / t.engine.filename(), t.zig.parent_path()}) {
         std::error_code ec;
         std::vector<fs::path> old;
-        for (auto& f : fs::directory_iterator(kept.parent_path(), ec)) if (f.path().filename() != kept.filename()) old.push_back(f.path());
+        for (auto& f : fs::directory_iterator(kept.parent_path(), ec)) 
+            if (const auto name = utf8(f.path().filename()); f.path().filename() != kept.filename() && (kept.filename() == t.engine.filename() ? name.find_first_not_of("0123456789.") == name.npos : name.starts_with("zig-"))) old.push_back(f.path());
         if (fs::exists(kept)) for (auto& f : old) fs::remove_all(f, ec);
     }
     std::printf("[100/100] prêt\n");

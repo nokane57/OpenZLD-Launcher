@@ -3,6 +3,7 @@
 #include "hash.hpp"
 #include "rom.hpp"
 #include <algorithm>
+#include <chrono>
 #include <cstdlib>
 #include <fstream>
 #include <stdexcept>

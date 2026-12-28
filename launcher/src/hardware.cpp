@@ -1,7 +1,9 @@
 #include "hardware.hpp"
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
+#include <cstring>
 #include <format>
 #include <sstream>
 #include <stdexcept>

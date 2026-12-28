@@ -9,6 +9,7 @@
 #include <ranges>
 #include <stdexcept>
 #include <thread>
+#include <utility>
 #define STB_IMAGE_IMPLEMENTATION
 #define STB_IMAGE_STATIC
 #define STBI_NO_STDIO

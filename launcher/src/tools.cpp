@@ -2,6 +2,7 @@
 #include "hash.hpp"
 #include "process.hpp"
 #include "tools_list.hpp" // moteur.cfg, inclus à la construction
+#include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>

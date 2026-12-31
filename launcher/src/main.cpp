@@ -17,6 +17,7 @@
 #include <imgui_impl_sdl2.h>
 #include <imgui_impl_sdlrenderer2.h>
 #include <SDL_syswm.h>
+#undef None // X11, sous Linux, en fait un nombre
 #include <sstream>
 #include <stdexcept>
 

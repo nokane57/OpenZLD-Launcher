@@ -8,6 +8,7 @@
 #include <nfd.h>
 #include <utility>
 #include <SDL_syswm.h>
+#undef None // X11, sous Linux, en fait un nombre
 #define STBI_NO_STDIO
 #include <stb_image.h>
 

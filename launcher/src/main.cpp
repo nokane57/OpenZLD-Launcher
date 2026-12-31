@@ -1,9 +1,12 @@
 // OpenZLD-Launcher [--play VERSION] [--script ÉTAPES]
 // --play : lance ce jeu sans montrer la fenêtre ; l'icône près de l'horloge permet ensuite de la rouvrir.
 // --installer : télécharge le moteur et le compilateur, sans fenêtre (voir tools.hpp).
+// --essai : ouvre une fenêtre cachée, écrit sa version et s'arrête. --apres-maj ANCIENNE : premier démarrage après une mise à jour. Voir update.hpp.
 // Launcher : choix de la version, réglages, compilation, lancement. Il ne contient rien du jeu et le lance comme un programme séparé.
 // --script, pour les essais : « IMAGE:ordre;... » avec click:X:Y, key:NOM, drop:FICHIER, shot:FICHIER.bmp, end,
 // tray (montre l'icône), closed (échoue si la fenêtre ne s'est pas fermée)
+// compte:ÉTAT, qui attend code, relie, a-jour, coupe ou aucun (aucune page web ne s'ouvre),
+// maj:ÉTAT, qui attend prete, aucune, disponible, echec ou calme (prete ou aucune) ; redemarrer, qui met en place la version prête,
 // et idle, qui suspend le compte des images tant qu'une opération est en cours. La fenêtre reste masquée et mesure 1280x800 ; les
 // ordres passent par les mêmes événements que la souris et le clavier. Elle ne mesure pas le PC, sauf avec --materiel : « reel », ou la
 // description d'un PC simulé (voir parse_hardware).
@@ -73,7 +76,19 @@ Config load_config(const fs::path& programs) {
     return config;
 }
 
-int install_main() {
+// Ce que la mise à jour demande avant de remplacer quoi que ce soit : s'ouvrir ici, et dire qui l'on est.
+int trial_main() {
+    SDL_SetMainReady();
+    if (SDL_Init(SDL_INIT_VIDEO)) throw std::runtime_error(std::string("SDL : ") + SDL_GetError());
+    SDL_Window* window = SDL_CreateWindow("OpenZLD-Launcher", 0, 0, 320, 200, SDL_WINDOW_HIDDEN);
+    SDL_Renderer* renderer = window ? SDL_CreateRenderer(window, -1, 0) : nullptr;
+    if (!renderer || SDL_RenderClear(renderer)) throw std::runtime_error(std::string("SDL : ") + SDL_GetError());
+    SDL_DestroyRenderer(renderer), SDL_DestroyWindow(window), SDL_Quit();
+    std::printf("OpenZLD-Launcher %s\n", launcher::version());
+    return 0;
+}
+
+int install_main(bool keep) {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     char* base = SDL_GetBasePath();
     const fs::path programs = base ? from_utf8(base).parent_path() : fs::current_path();
@@ -81,19 +96,27 @@ int install_main() {
     const Config config = load_config(programs);
     try { require_apart_from_rom_dir(config.data_dir(), config.n64_rom_dir()); }
     catch (const std::exception& e) { std::fprintf(stderr, "erreur : %s\n", e.what()); return 1; }
-    launcher::install_tools(config.data_dir(), programs);
+    launcher::install_tools(config.data_dir(), programs, keep);
     return 0;
 }
 
 int launcher_main(const std::vector<std::string>& args) {
+#ifdef _WIN32
+    // Un programme illisible ou incomplet doit échouer, pas ouvrir une boîte de Windows qui bloque tout. Les programmes lancés en héritent :
+    // une nouvelle version à qui il manque un fichier s'arrête aussitôt, et l'ancienne revient.
+    SetErrorMode(GetErrorMode() | SEM_FAILCRITICALERRORS);
+#endif
     std::vector<Step> script;
-    std::string play, computer;
+    std::string play, computer, updated_from;
+    std::vector<std::string> again; // pour redémarrer de la même façon
     for (size_t i = 0; i < args.size(); i++) {
         if (args[i] == "--script" && i + 1 < args.size()) script = parse_script(args[++i]);
         else if (args[i] == "--play" && i + 1 < args.size()) play = args[++i];
+        else if (args[i] == "--apres-maj" && i + 1 < args.size()) updated_from = args[++i];
         else if (args[i] == "--materiel" && i + 1 < args.size()) computer = args[++i];
         else throw std::runtime_error("option inconnue : " + args[i]);
     }
+    for (size_t i = 0; i < args.size(); i++) if (args[i] == "--apres-maj") i++; else again.push_back(args[i]);
     const bool scripted = !script.empty();
     if (!scripted && launcher::Tray::hand_over(play)) return 0; // déjà ouvert
     launcher::Tray::identify();
@@ -106,8 +129,30 @@ int launcher_main(const std::vector<std::string>& args) {
 
     char* base = SDL_GetBasePath(); // disponible sans SDL_Init
     const fs::path programs = base ? from_utf8(base).parent_path() : fs::current_path();
-    launcher::Library library(load_config(programs), programs);
     SDL_free(base);
+    launcher::Place place;
+    bool restart = false;
+    {
+        const Config config = load_config(programs);
+        place = {programs, config.data_dir(), config.root, {}, {}};
+        try { place.rom_dir = config.n64_rom_dir(); } catch (const std::exception&) {} // pas encore choisi
+        if (const auto it = config.values.find("maj.serveur"); it != config.values.end()) place.server = it->second;
+    }
+    const bool updates = !scripted || !place.server.empty(); // un essai ne va jamais sur Internet
+    if (updates && updated_from.empty()) {
+        // Une version prête prend la place avant que rien ne s'ouvre. Sinon, les restes de la précédente mise à jour s'effacent.
+        try {
+            launcher::require_replaceable(programs, place.rom_dir);
+            if (!launcher::newer(launcher::prepared(programs), launcher::version())) launcher::tidy(programs);
+            else if (launcher::Preferences::load(place.data / "launcher.cfg").updates) {
+                launcher::swap_in(programs);
+                SDL_Quit();
+                launcher::relaunch(programs, place.data, again);
+                return 0;
+            }
+        } catch (const std::exception& e) { std::fprintf(stderr, "mise à jour non faite : %s\n", e.what()); } // la version en place continue
+    }
+    launcher::Library library(load_config(programs), programs);
 
     float dpi = 96;
     if (!scripted) SDL_GetDisplayDPI(0, nullptr, &dpi, nullptr);
@@ -124,11 +169,14 @@ int launcher_main(const std::vector<std::string>& args) {
     {
         launcher::Ui ui(window, renderer, library);
         size_t step = 0;
+        int rounds = 0;
         bool running = true, closed = !play.empty() && launcher::Tray::supported(); // closed : il ne reste que l'icône
         std::optional<launcher::Tray> tray;
         if (!scripted && launcher::Tray::supported()) tray.emplace();
         if (!scripted || !computer.empty()) ui.examine(computer == "reel" ? "" : computer);
         if (!play.empty()) ui.start_with(play);
+        if (scripted) ui.no_browser();
+        if (updates) ui.watch_updates(place, updated_from);
         const auto open = [&] { closed = false, SDL_ShowWindow(window), SDL_RestoreWindow(window), SDL_RaiseWindow(window); };
         for (int frame = 0; running; frame++) {
             std::string shot;
@@ -155,6 +203,23 @@ int launcher_main(const std::vector<std::string>& args) {
                     SDL_PushEvent(&e);
                 } else if (w[0] == "shot" && w.size() == 2) shot = w[1];
                 else if (w[0] == "idle") { if (library.busy() || library.scanning() || library.adding() || ui.installing()) { frame--; break; } }
+                else if (w[0] == "compte" && w.size() == 2) { // attend cet état du compte
+                    using State = launcher::Account::State;
+                    const auto& a = ui.account();
+                    const bool there = w[1] == "code" ? a.state() == State::Waiting : w[1] == "relie" ? a.state() == State::Linked : w[1] == "aucun" ? a.state() == State::None && !a.busy()
+                                     : w[1] == "coupe" ? a.failing() : w[1] == "a-jour" && a.state() == State::Linked && !a.busy() && !a.failing() && a.sending() == true && !a.waiting();
+                    if (!there) { frame--; break; }
+                    std::printf("compte %s %s\n", w[1].c_str(), a.code().c_str()), std::fflush(stdout);
+                }
+                else if (w[0] == "maj" && w.size() == 2 && ui.updater()) { // attend que la recherche en soit là
+                    using State = launcher::Updater::State;
+                    const auto& u = *ui.updater();
+                    const bool there = w[1] == "prete" ? u.state() == State::Ready : w[1] == "disponible" ? u.state() == State::Available : w[1] == "aucune" ? u.state() == State::Idle && u.checked() && u.notice().empty()
+                                     : w[1] == "calme" ? !u.busy() && (u.checked() || u.state() == State::Ready) : w[1] == "echec" && u.state() == State::Idle && !u.notice().empty();
+                    if (!there) { frame--; break; }
+                    std::printf("maj %s %s %s\n", w[1].c_str(), u.version().c_str(), u.notice().c_str()), std::fflush(stdout);
+                }
+                else if (w[0] == "redemarrer") ui.restart_updated();
                 else if (w[0] == "tray") tray.emplace();
                 else if (w[0] == "closed") { if (!closed || !tray) throw std::runtime_error("la fenêtre aurait dû se fermer"); }
                 else if (w[0] == "end") running = false;
@@ -164,6 +229,13 @@ int launcher_main(const std::vector<std::string>& args) {
                 if (e.type == SDL_QUIT) running = false;
                 if (!ui.swallows(e)) ImGui_ImplSDL2_ProcessEvent(&e);
                 ui.event(e);
+            }
+            ui.update();
+            if (ui.must_restart()) { restart = true; break; }
+            if (!updated_from.empty() && ++rounds == 5) { // cinq tours sans incident : la nouvelle version fonctionne
+                launcher::confirm(programs);
+                launcher::record_version(programs);
+                launcher::remove_old_tools(place.data, programs);
             }
             const bool playing = ui.game_running();
             if (const auto code = library.update()) ui.finished(*code);
@@ -208,13 +280,16 @@ int launcher_main(const std::vector<std::string>& args) {
     SDL_DestroyRenderer(renderer);
     SDL_DestroyWindow(window);
     SDL_Quit();
+    if (restart) launcher::relaunch(programs, place.data, again);
     return 0;
 }
 } // namespace
 
 int ozld::tool_main(std::vector<std::string> args) {
     try {
-        if (args == std::vector<std::string>{"--installer"}) return install_main();
+        if (args == std::vector<std::string>{"--installer"}) return install_main(false);
+        if (args == std::vector<std::string>{"--installer", "--garder"}) return install_main(true);
+        if (args == std::vector<std::string>{"--essai"}) return trial_main();
         return launcher_main(args);
     } catch (const std::exception& e) {
         std::fprintf(stderr, "erreur : %s\n", e.what());

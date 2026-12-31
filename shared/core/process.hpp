@@ -9,7 +9,8 @@ namespace ozld {
 class Process {
 public:
     // Lève std::runtime_error si le programme ne peut pas démarrer.
-    Process(const fs::path& program, const std::vector<std::string>& args, const fs::path& directory, const fs::path& log);
+    // `input` est donné sur son entrée, sans passer par la ligne de commande ni par un fichier : 64 Ko au plus.
+    Process(const fs::path& program, const std::vector<std::string>& args, const fs::path& directory, const fs::path& log, const std::string& input = {});
     // Arrête le programme et tous ceux qu'il a lancés s'ils tournent encore.
     ~Process();
     Process(const Process&) = delete;

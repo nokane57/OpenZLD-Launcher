@@ -37,6 +37,10 @@ flatpak install --user ./OpenZLD-Launcher.flatpak
 
 Dans Steam, « Ajouter un jeu non-Steam » le rend visible en mode Jeu.
 
+**Mises à jour** : sous Windows, le launcher installe tout seul les nouvelles versions, vérifiées puis mises en place à son démarrage suivant ; si l'une ne démarre pas, la précédente
+revient. Cela se coupe dans Paramètres, Mises à jour. Jusqu'à la 0.27.0, cette fonction n'existait pas : téléchargez une fois la dernière version, vos jeux et sauvegardes restent en place.
+Sous Linux, le launcher vous prévient et vous installez le nouveau paquet.
+
 Windows peut afficher « éditeur inconnu » : le programme n'est pas signé. `SHA256SUMS.txt` permet de vérifier votre téléchargement.
 
 Il faut une connexion Internet au premier lancement, environ 1 Go libre et une carte graphique compatible Direct3D 12 ou Vulkan.

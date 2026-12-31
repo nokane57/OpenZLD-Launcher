@@ -31,6 +31,11 @@ std::string now_text() {
     std::strftime(out, sizeof(out), "%d/%m/%Y à %H:%M", std::localtime(&t));
     return out;
 }
+// Celui des fichiers de réglages, sinon celui inscrit à la construction.
+std::string site_of(const Config& config) {
+    const auto it = config.values.find("site.adresse");
+    return it == config.values.end() ? built_in("site.adresse") : it->second;
+}
 } // namespace
 
 Preferences Preferences::load(const fs::path& path) {
@@ -40,6 +45,7 @@ Preferences Preferences::load(const fs::path& path) {
     p.version = get("version");
     if (const std::string m = get("musique.volume"); !m.empty() && m.size() < 4 && m.find_first_not_of("0123456789") == std::string::npos) p.music = std::min(100, std::stoi(m));
     p.playing = get("musique.active") != "non";
+    p.updates = get("maj.auto") != "non";
     p.game_font = get("ecriture") != "systeme";
     p.hardware = get("materiel");
     p.background = from_utf8(get("fond")), p.cover = from_utf8(get("jaquette"));
@@ -53,13 +59,13 @@ Preferences Preferences::load(const fs::path& path) {
     return p;
 }
 void Preferences::save(const fs::path& path) const {
-    Values v{{"version", version}, {"fond", utf8(background)}, {"jaquette", utf8(cover)}, {"couleur", accent ? std::format("{:06x}", accent) : ""}, {"musique.volume", std::to_string(music)}, {"musique.active", playing ? "oui" : "non"}, {"ecriture", game_font ? "jeu" : "systeme"}, {"materiel", hardware}};
+    Values v{{"version", version}, {"fond", utf8(background)}, {"jaquette", utf8(cover)}, {"couleur", accent ? std::format("{:06x}", accent) : ""}, {"musique.volume", std::to_string(music)}, {"musique.active", playing ? "oui" : "non"}, {"ecriture", game_font ? "jeu" : "systeme"}, {"materiel", hardware}, {"maj.auto", updates ? "oui" : "non"}};
     for (auto& [game, id] : versions) v["jeu." + game] = id;
     for (auto& [id, date] : last_played) v["joue." + id] = date;
     update_values(path, v);
 }
 
-Ui::Ui(SDL_Window* window, SDL_Renderer* renderer, Library& library) : window_(window), renderer_(renderer), library_(library), mods_(library.data() / "mods", false), packs_(library.data() / "packs", false), theme_(&kOcarina) {
+Ui::Ui(SDL_Window* window, SDL_Renderer* renderer, Library& library) : window_(window), renderer_(renderer), library_(library), account_(library.data(), site_of(library.config())), mods_(library.data() / "mods", false), packs_(library.data() / "packs", false), theme_(&kOcarina) {
     settings_ = saved_ = Settings::load(library.data() / "settings.cfg");
     preferences_ = Preferences::load(library.data() / "launcher.cfg");
     float dpi = 96;
@@ -165,7 +171,8 @@ void Ui::finished(int code) {
         else if (!std::exchange(quiet_, false)) message("Le jeu est prêt", "La ROM a le SHA-1 attendu, et le jeu natif a tourné 600 trames sans erreur.");
     }
     // Une compilation est toujours suivie d'un essai : c'est lui qui prouve que le résultat fonctionne.
-    if (job == Job::Install) run(Job::Compile, id);
+    // Un moteur plus récent sait souvent charger le jeu déjà traduit : il est alors seulement essayé.
+    if (job == Job::Install) run(std::ranges::find(library_.installs, id, &Install::id)->compiled ? Job::Check : Job::Compile, id);
     if (job == Job::Compile) compiled_now_ = true, run(Job::Check, id);
     if (job == Job::Ambience) quiet_ = false;
 }
@@ -707,8 +714,9 @@ void Ui::games(const std::string& now) {
 void Ui::settings() {
     ImGui::SetCursorPos({s(64), s(96)});
     ImGui::BeginGroup();
-    const std::pair<Tab, const char*> tabs[] = {{Tab::Image, "Image"}, {Tab::Textures, "Textures"}, {Tab::Sound, "Son"}, {Tab::Controls, "Commandes"}, {Tab::Look, "Apparence"}};
+    const std::pair<Tab, const char*> tabs[] = {{Tab::Image, "Image"}, {Tab::Textures, "Textures"}, {Tab::Sound, "Son"}, {Tab::Controls, "Commandes"}, {Tab::Look, "Apparence"}, {Tab::Account, "Compte"}, {Tab::Updates, "Mises à jour"}};
     for (auto [tab, name] : tabs) {
+        if (tab == Tab::Account && !account_.available()) continue; // le site n'est pas ouvert
         ImGui::PushStyleVar(ImGuiStyleVar_SelectableTextAlign, {0, 0.5f});
         if (ImGui::Selectable(name, tab_ == tab, 0, {s(150), s(36)})) tab_ = tab;
         ImGui::PopStyleVar();
@@ -722,6 +730,8 @@ void Ui::settings() {
     if (tab_ == Tab::Image) computer();
     if (tab_ == Tab::Controls) controls_settings();
     else if (tab_ == Tab::Textures) texture_settings();
+    else if (tab_ == Tab::Account) account_settings();
+    else if (tab_ == Tab::Updates) update_settings();
     else if (ImGui::BeginTable("lignes", 2)) {
         ImGui::TableSetupColumn("nom", ImGuiTableColumnFlags_WidthStretch, 1.1f);
         ImGui::TableSetupColumn("valeur", ImGuiTableColumnFlags_WidthStretch, 1);
@@ -730,7 +740,7 @@ void Ui::settings() {
         if (tab_ == Tab::Look) look_settings();
         ImGui::EndTable();
     }
-    if (tab_ != Tab::Look && tab_ != Tab::Textures) {
+    if (tab_ != Tab::Look && tab_ != Tab::Textures && tab_ != Tab::Account && tab_ != Tab::Updates) {
         ImGui::Dummy({0, s(6)});
         text(ui_, 14, color(theme_->dim), "Ces réglages s'appliquent au prochain lancement du jeu.");
     }
@@ -1100,6 +1110,130 @@ void Ui::look_settings() {
 }
 
 
+void Ui::update() {
+    const double now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    account_.update(now);
+    if (updater_) updater_->update(now, preferences_.updates, !library_.busy());
+}
+
+void Ui::open_page(const std::string& url) {
+    if (browser_ && SDL_OpenURL(url.c_str())) message("Navigateur impossible à ouvrir", "Ouvrez cette page vous-même : " + url);
+}
+
+void Ui::account_settings() {
+    using State = launcher::Account::State;
+    const auto plural = [](size_t n) { return std::format("{} trophée{}", n, n > 1 ? "s" : ""); };
+    text(bold_, 20, color(kInk), account_.state() == State::Linked ? "Relié au compte " + account_.name() : "Compte OpenZLD");
+    ImGui::PushTextWrapPos(0);
+    if (account_.state() == State::None || account_.state() == State::Asking) {
+        text(ui_, 16, color(kInk), "Un compte garde vos trophées sur le site. Il n'est pas nécessaire pour jouer.");
+        text(ui_, 15, color(theme_->dim), "La connexion se fait dans votre navigateur : le launcher ne voit jamais votre mot de passe. Il pourra envoyer vos trophées, et rien d'autre. Ni sauvegarde, ni ROM.");
+        ImGui::Dummy({0, s(10)});
+        if (button(account_.busy() ? "Demande en cours…" : "Relier mon compte", false, 0, !account_.busy())) account_.link(), opened_ = false;
+    } else if (account_.state() == State::Waiting) {
+        if (!std::exchange(opened_, true)) open_page(account_.link_page());
+        text(ui_, 16, color(kInk), "Tapez ce code dans la page qui vient de s'ouvrir :");
+        ImGui::Dummy({0, s(6)});
+        text(bold_, 44, accent(), account_.code());
+        text(ui_, 15, color(theme_->dim), account_.link_page() + "\nLe code sert une fois, pendant 10 minutes. Ne le donnez à personne.");
+        ImGui::Dummy({0, s(10)});
+        if (button("Rouvrir la page")) open_page(account_.link_page());
+        ImGui::SameLine();
+        if (button("Annuler")) account_.cancel();
+    } else {
+        bool on = account_.sending() == true;
+        if (ImGui::Checkbox("Envoyer mes trophées", &on)) account_.set_sending(on);
+        const size_t waiting = account_.waiting();
+        text(ui_, 16, color(kInk), !waiting ? "Tout est à jour sur le site." : on ? plural(waiting) + " en attente d'envoi." : plural(waiting) + (waiting > 1 ? " ne sont pas envoyés." : " n'est pas envoyé."));
+        text(ui_, 15, color(theme_->dim), "Sans connexion, ils attendent sur ce PC et partent plus tard, sans doublon.");
+        ImGui::Dummy({0, s(10)});
+        if (account_.failing()) {
+            if (button("Réessayer", false, 0, !account_.busy())) account_.retry();
+            ImGui::SameLine();
+        }
+        if (button("Voir mon compte")) open_page(account_.site() + "/compte");
+        ImGui::SameLine();
+        if (button("Se déconnecter")) account_.unlink();
+    }
+    if (!account_.notice().empty()) {
+        ImGui::Dummy({0, s(8)});
+        text(ui_, 15, color(kBad), account_.notice());
+    }
+    ImGui::PopTextWrapPos();
+}
+
+void Ui::restart_updated() {
+    if (!updater_ || updater_->state() != Updater::State::Ready || !restartable()) return;
+    save_settings();
+    try {
+        fs::path roms;
+        try { roms = library_.config().n64_rom_dir(); } catch (const std::exception&) {} // aucun dossier choisi
+        require_replaceable(programs_, roms);
+        swap_in(programs_);
+        restart_ = true;
+    } catch (const std::exception& e) {
+        message("Mise à jour impossible", std::string(e.what()) + "\n\nVotre version actuelle continue de fonctionner.");
+    }
+}
+
+void Ui::update_settings() {
+    using State = Updater::State;
+    text(bold_, 20, color(kInk), std::string("OpenZLD-Launcher ") + version());
+    ImGui::PushTextWrapPos(0);
+    if (!updater_) {
+        text(ui_, 16, color(theme_->dim), "Les mises à jour ne sont pas cherchées pendant un essai.");
+        return ImGui::PopTextWrapPos();
+    }
+    const Updater& u = *updater_;
+    const State now = u.state();
+    const std::string line = now == State::Checking ? "Recherche d'une nouvelle version…" : now == State::Downloading ? "Téléchargement de la version " + u.version() + "…"
+                             : now == State::Preparing ? "Vérification de la version " + u.version() + "…" : now == State::Ready ? "La version " + u.version() + " est prête."
+                             : now == State::Available ? "La version " + u.version() + " est disponible." : !u.notice().empty() ? "" : u.checked() ? "Vous avez la dernière version." : "Pas encore cherché depuis l'ouverture.";
+    if (!line.empty()) text(ui_, 16, color(kInk), line);
+    if (!u.notice().empty()) text(ui_, 15, color(kBad), u.notice());
+    if (now == State::Available || (now == State::Idle && !u.by_hand().empty())) text(ui_, 15, color(theme_->dim), u.by_hand());
+    ImGui::Dummy({0, s(8)});
+    if (now == State::Ready) {
+        if (button("Redémarrer maintenant", false, 0, restartable())) restart_updated();
+        ImGui::SameLine();
+    } else if (now != State::Available) {
+        if (button("Chercher maintenant", false, 0, !u.busy())) updater_->check();
+        ImGui::SameLine();
+    }
+    if (now == State::Ready || now == State::Available) { if (button("Voir les nouveautés")) open_page(u.page(u.version())); }
+    else if (button("Notes de cette version")) open_page(u.page(version()));
+    ImGui::Dummy({0, s(12)});
+    if (ImGui::Checkbox(u.by_hand().empty() ? "Mettre à jour automatiquement" : "Prévenir quand une version sort", &preferences_.updates)) save_preferences();
+    if (u.by_hand().empty()) text(ui_, 15, color(theme_->dim), "Une nouvelle version est téléchargée en silence, vérifiée et essayée, puis mise en place au prochain démarrage du launcher. Si elle ne démarre pas, la précédente revient toute seule.\nVos sauvegardes, vos réglages et vos ROM ne sont pas touchés.");
+    text(ui_, 15, color(theme_->dim), "La recherche se fait sur GitHub, à l'ouverture puis toutes les six heures. Rien n'est envoyé sur vous ni sur vos jeux. Décochée, elle n'a lieu que si vous la demandez.");
+    ImGui::PopTextWrapPos();
+}
+
+// Une ligne discrète en bas à droite de l'accueil, jamais une fenêtre à fermer.
+void Ui::update_banner() {
+    using State = Updater::State;
+    if (!updater_) return;
+    const State now = updater_->state();
+    const bool ready = now == State::Ready, there = now == State::Available, done = !updated_from_.empty();
+    if (hide_banner_ || (!ready && !there && !done)) return;
+    const std::string which = ready || there ? updater_->version() : version();
+    const ImVec2 size = ImGui::GetIO().DisplaySize, box{s(390), s(112)};
+    ImGui::SetCursorPos({size.x - box.x - s(40), size.y - box.y - s(32)});
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {s(18), s(14)});
+    ImGui::BeginChild("nouvelle version", box, ImGuiChildFlags_AlwaysUseWindowPadding, ImGuiWindowFlags_NoScrollbar);
+    ImGui::PopStyleVar();
+    text(bold_, 16, color(kInk), ready ? "Version " + which + " prête" : there ? "Version " + which + " disponible" : "Launcher à jour : " + which);
+    text(ui_, 13, color(theme_->dim), ready ? preferences_.updates ? "Elle s'installe au prochain démarrage." : "Elle s'installe quand vous le décidez." : there ? "À installer vous-même." : "La version " + updated_from_ + " a été remplacée.");
+    if (ready) {
+        if (button("Redémarrer", false, 0, restartable())) restart_updated();
+        ImGui::SameLine();
+    }
+    if (button("Nouveautés")) open_page(updater_->page(which));
+    ImGui::SameLine();
+    if (button("Masquer")) hide_banner_ = true;
+    ImGui::EndChild();
+}
+
 void Ui::choose_mod(bool folder, bool pack) {
     const nfdu8filteritem_t filter[] = {{pack ? "Pack de textures" : "Mod ou pack de textures", "zip,rtz"}};
     nfdu8char_t* path = nullptr;
@@ -1175,6 +1309,11 @@ void Ui::trophies() {
     const auto all = book_->list();
     const size_t won = book_->won();
     text(ui_, 14, color(theme_->dim), std::format("{} trophées sur {}, communs à toutes les versions du jeu. Pendant la partie, F9 les montre.", won, all.size()));
+    if (account_.available()) {
+        const bool linked = account_.state() == launcher::Account::State::Linked;
+        if (linked) text(ui_, 14, color(theme_->dim), !account_.waiting() ? "Tout est à jour sur le site." : std::format("{} pas encore sur le site, les deux jeux compris.", account_.waiting()));
+        else if (button("Relier mon compte")) page_ = Page::Settings, tab_ = Tab::Account;
+    }
     ImGui::Dummy({0, s(4)});
     auto* draw = ImGui::GetWindowDrawList();
     const ImVec2 bar = ImGui::GetCursorScreenPos();
@@ -1501,13 +1640,19 @@ void Ui::frame() {
     background();
     navigation();
     player();
-    if (page_ == Page::Home) home();
+    if (page_ == Page::Home) home(), update_banner();
     if (page_ == Page::Settings) settings();
     if (page_ == Page::Trophies) trophies();
     if (page_ == Page::Mods) mods();
     if (page_ == Page::Manage) manage();
     rom_added();
     examined();
+    if (account_.state() == launcher::Account::State::Linked && !account_.sending() && dialog_.title.empty() && !library_.busy()) {
+        const size_t n = account_.waiting();
+        account_.set_sending(false); // sans réponse claire, rien ne part
+        dialog_ = {"Relié au compte " + account_.name(), std::format("Envoyer vos trophées sur le site, maintenant et à chaque nouveau ?\n\n{}Votre profil est privé au départ : vous choisissez sur le site qui peut les voir. Ce choix se change dans Paramètres, Compte.",
+                   n ? std::format("{} déjà gagné{} sur ce PC {} avec : si quelqu'un d'autre a joué ici, les siens aussi.\n\n", n, n > 1 ? "s" : "", n > 1 ? "partiront" : "partira") : ""), "Envoyer", [this] { account_.set_sending(true); }, false, "Pas maintenant"};
+    }
     dialogs();
     ImGui::End();
 }

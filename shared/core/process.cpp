@@ -5,6 +5,7 @@
 #else
 #include <csignal>
 #include <fcntl.h>
+#include <sys/socket.h>
 #include <sys/wait.h>
 #include <unistd.h>
 #endif
@@ -30,14 +31,17 @@ static std::wstring quoted(const std::wstring& s) {
     return out.append(slashes * 2, L'\\') + L'"';
 }
 
-Process::Process(const fs::path& program, const std::vector<std::string>& args, const fs::path& directory, const fs::path& log) : impl_(new Impl) {
+Process::Process(const fs::path& program, const std::vector<std::string>& args, const fs::path& directory, const fs::path& log, const std::string& input) : impl_(new Impl) {
     std::wstring line = quoted(program.wstring());
     for (auto& a : args) line += L" " + quoted(from_utf8(a).wstring());
     fs::create_directories(log.parent_path());
     SECURITY_ATTRIBUTES inherit{sizeof(inherit), nullptr, TRUE};
     const HANDLE out = CreateFileW(log.c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_DELETE, &inherit, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (out == INVALID_HANDLE_VALUE) throw std::runtime_error("journal impossible à écrire : " + utf8(log));
-    const HANDLE nothing = CreateFileW(L"NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, &inherit, OPEN_EXISTING, 0, nullptr);
+    HANDLE nothing = INVALID_HANDLE_VALUE, feed = nullptr;
+    if (input.empty()) nothing = CreateFileW(L"NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, &inherit, OPEN_EXISTING, 0, nullptr);
+    else if (CreatePipe(&nothing, &feed, &inherit, 65536)) SetHandleInformation(feed, HANDLE_FLAG_INHERIT, 0);
+    else { CloseHandle(out); throw std::runtime_error("lancement impossible : " + utf8(program)); }
     STARTUPINFOW start{};
     start.cb = sizeof(start), start.dwFlags = STARTF_USESTDHANDLES, start.hStdInput = nothing, start.hStdOutput = start.hStdError = out;
     PROCESS_INFORMATION info{};
@@ -46,12 +50,18 @@ Process::Process(const fs::path& program, const std::vector<std::string>& args, 
     const DWORD error = GetLastError();
     CloseHandle(out);
     if (nothing != INVALID_HANDLE_VALUE) CloseHandle(nothing);
+    if (!ok && feed) CloseHandle(feed);
     if (!ok) throw std::runtime_error("lancement impossible (erreur " + std::to_string(error) + ") : " + utf8(program));
     impl_->process = info.hProcess;
     impl_->job = CreateJobObjectW(nullptr, nullptr);
     AssignProcessToJobObject(impl_->job, info.hProcess);
     ResumeThread(info.hThread);
     CloseHandle(info.hThread);
+    if (feed) { // un programme déjà fini ferme l'autre bout : l'écriture échoue alors sans attendre
+        DWORD written = 0;
+        WriteFile(feed, input.data(), DWORD(input.size()), &written, nullptr);
+        CloseHandle(feed);
+    }
 }
 
 Process::~Process() {
@@ -73,21 +83,36 @@ struct Process::Impl {
     std::optional<int> code;
 };
 
-Process::Process(const fs::path& program, const std::vector<std::string>& args, const fs::path& directory, const fs::path& log) : impl_(new Impl) {
+Process::Process(const fs::path& program, const std::vector<std::string>& args, const fs::path& directory, const fs::path& log, const std::string& input) : impl_(new Impl) {
     fs::create_directories(log.parent_path());
     std::vector<std::string> all{program.string()};
     all.insert(all.end(), args.begin(), args.end());
     std::vector<char*> argv;
     for (auto& a : all) argv.push_back(a.data());
     argv.push_back(nullptr);
+    int feed[2] = {-1, -1};
+    if (!input.empty() && socketpair(AF_UNIX, SOCK_STREAM, 0, feed) != 0) throw std::runtime_error("lancement impossible : " + utf8(program));
     impl_->pid = fork();
-    if (impl_->pid < 0) throw std::runtime_error("lancement impossible : " + utf8(program));
+    if (impl_->pid < 0) {
+        if (!input.empty()) close(feed[0]), close(feed[1]);
+        throw std::runtime_error("lancement impossible : " + utf8(program));
+    }
     if (impl_->pid == 0) {
         setpgid(0, 0);
+        if (!input.empty() && (dup2(feed[0], 0) < 0 || close(feed[1]) != 0)) _exit(127);
         const int out = open(log.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644);
         if (out < 0 || dup2(out, 1) < 0 || dup2(out, 2) < 0 || chdir(directory.c_str()) != 0) _exit(127);
         execv(argv[0], argv.data());
         _exit(127);
+    }
+    if (!input.empty()) {
+        close(feed[0]);
+        for (size_t at = 0; at < input.size();) {
+            const ssize_t n = send(feed[1], input.data() + at, input.size() - at, MSG_NOSIGNAL);
+            if (n <= 0) break;
+            at += size_t(n);
+        }
+        close(feed[1]);
     }
 }
 

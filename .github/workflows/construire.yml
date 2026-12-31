@@ -27,6 +27,14 @@ jobs:
           Copy-Item build/bin/OpenZLD-Launcher.exe, build/bin/SDL2.dll, openzld.cfg essai
           $p = Start-Process -Wait -PassThru essai/OpenZLD-Launcher.exe -ArgumentList '--script', '60:shot:essai/fenetre.bmp;80:end'
           if ($p.ExitCode -or -not (Test-Path essai/fenetre.bmp)) { throw "code $($p.ExitCode)" }
+      # Les launchers déjà installés refusent une version qui échoue à cet essai, ou qui n'est pas celle annoncée.
+      - name: Essai demandé par la mise à jour automatique
+        shell: pwsh
+        run: |
+          $p = Start-Process -Wait -PassThru essai/OpenZLD-Launcher.exe -ArgumentList '--essai' -RedirectStandardOutput essai/version.txt
+          $dit = (Get-Content essai/version.txt -Raw).Trim()
+          if ($p.ExitCode -or $dit -notmatch '^OpenZLD-Launcher \d+\.\d+\.\d+$') { throw "code $($p.ExitCode) : $dit" }
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $dit -ne "OpenZLD-Launcher $($env:GITHUB_REF_NAME.Substring(1))") { throw "$dit ne correspond pas à $env:GITHUB_REF_NAME" }
       - name: Archive et installateur
         shell: pwsh
         run: |

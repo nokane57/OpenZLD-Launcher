@@ -1,4 +1,5 @@
 #pragma once
+#include "account.hpp"
 #include "bindings.hpp"
 #include "hardware.hpp"
 #include "library.hpp"
@@ -7,6 +8,7 @@
 #include "tray.hpp"
 #include "trophies.hpp"
 #include "packs.hpp"
+#include "update.hpp"
 #include <SDL.h>
 #include <functional>
 #include <future>
@@ -24,6 +26,7 @@ struct Preferences {
     uint32_t accent = 0;           // RVB ; 0 : celle du jeu
     int music = 50;                // volume, 0 à 100
     bool playing = true;           // musique en marche
+    bool updates = true;           // le launcher se met à jour tout seul
     bool game_font = true;         // écriture du jeu, sinon celle du système
     Values last_played;            // version -> date
     std::string hardware;          // PC pour lequel des réglages ont été proposés (Hardware::signature)
@@ -54,12 +57,20 @@ public:
     std::string take_ready() { return std::exchange(ready_, {}); } // nom d'un jeu qui vient d'être compilé et essayé
     bool needs_window() const { return !dialog_.title.empty(); }
     Tray::Games playable() const;
+    void update(); // compte du site ; à chaque tour, même pendant une partie
+    void no_browser() { browser_ = false; } // pour les essais
+    const Account& account() const { return account_; }
+    // Cherche les nouvelles versions. `from` : version que celle-ci vient de remplacer, vide sinon.
+    void watch_updates(const Place& place, const std::string& from) { programs_ = place.programs, updated_from_ = from, updater_ = std::make_unique<Updater>(place); }
+    const Updater* updater() const { return updater_.get(); }
+    void restart_updated(); // met en place la version prête
+    bool must_restart() const { return restart_; }
     bool installing() const { return installing_.valid() || reading_.valid(); }
     bool game_running() const { return library_.busy() && library_.job() == Job::Play; }
 
 private:
     enum class Page { Home, Settings, Trophies, Mods, Manage };
-    enum class Tab { Image, Textures, Sound, Controls, Look };
+    enum class Tab { Image, Textures, Sound, Controls, Look, Account, Updates };
     struct Picture {
         fs::path path;
         SDL_Texture* texture = nullptr;
@@ -108,6 +119,11 @@ private:
     void sound_settings();
     void controls_settings();
     void look_settings();
+    void account_settings();
+    void update_settings();
+    void update_banner();
+    bool restartable() const { return (!library_.busy() || quiet_) && !installing(); }
+    void open_page(const std::string& url);
     void mods();
     void mod_row(const mods::Mod& mod, const mods::Target& target, bool first, bool last);
     void trophies();
@@ -143,6 +159,12 @@ private:
     SDL_Window* window_;
     SDL_Renderer* renderer_;
     Library& library_;
+    launcher::Account account_;
+    std::unique_ptr<Updater> updater_;
+    fs::path programs_;
+    std::string updated_from_;
+    bool restart_ = false, hide_banner_ = false;
+    bool browser_ = true, opened_ = true; // opened_ : la page du code a été montrée
     Settings settings_, saved_;
     Preferences preferences_;
     mods::Collection mods_, packs_;

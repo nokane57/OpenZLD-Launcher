@@ -11,6 +11,16 @@
 
 namespace ozld::launcher {
 
+fs::path system_program(const char* name) {
+#ifdef _WIN32
+    const wchar_t* windows = _wgetenv(L"SystemRoot");
+    return fs::path(windows ? windows : L"C:\\Windows") / "System32" / (std::string(name) + ".exe");
+#else
+    for (const char* dir : {"/usr/bin", "/bin", "/app/bin"}) if (fs::exists(fs::path(dir) / name)) return fs::path(dir) / name;
+    throw std::runtime_error(std::string("programme manquant : ") + name);
+#endif
+}
+
 namespace {
 #ifdef _WIN32
 constexpr const char *kSystem = ".windows", *kExe = ".exe";
@@ -22,27 +32,20 @@ const Values& list() {
     static const Values all = parse_values(kToolsList);
     return all;
 }
-std::string value(const std::string& key) {
+
+} // namespace
+std::string built_in(const std::string& key) {
     const auto it = list().find(key);
     return it == list().end() ? "" : it->second;
 }
+namespace {
 
 struct Package {
     std::string url, sha256;
     uint64_t size;
-    explicit Package(const std::string& name) : url(value(name + kSystem + ".url")), sha256(value(name + kSystem + ".sha256")), size(std::strtoull(value(name + kSystem + ".taille").c_str(), nullptr, 10)) {}
+    explicit Package(const std::string& name) : url(built_in(name + kSystem + ".url")), sha256(built_in(name + kSystem + ".sha256")), size(std::strtoull(built_in(name + kSystem + ".taille").c_str(), nullptr, 10)) {}
     bool usable() const { return url.starts_with("https://") && sha256.size() == 64 && size; }
 };
-
-fs::path system_program(const char* name) {
-#ifdef _WIN32
-    const wchar_t* windows = _wgetenv(L"SystemRoot");
-    return fs::path(windows ? windows : L"C:\\Windows") / "System32" / (std::string(name) + ".exe");
-#else
-    for (const char* dir : {"/usr/bin", "/bin", "/app/bin"}) if (fs::exists(fs::path(dir) / name)) return fs::path(dir) / name;
-    throw std::runtime_error(std::string("programme manquant : ") + name);
-#endif
-}
 
 bool engine_here(const fs::path& dir) { return fs::exists(dir / (std::string("n64build") + kExe)) && fs::exists(dir / "liaison" / "link.hpp"); }
 
@@ -98,19 +101,24 @@ bool Tools::available() const { return (engine_here(engine) || Package("moteur")
 
 Tools find_tools(const fs::path& data, const fs::path& programs) {
     Tools t;
-    t.engine = engine_here(programs) ? programs : data / "moteur" / value("moteur.version");
-    t.zig = data / "outils" / ("zig-" + value("zig.version")) / (std::string("zig") + kExe);
-    t.link = value("moteur.liaison");
+    t.engine = engine_here(programs) ? programs : data / "moteur" / built_in("moteur.version");
+    t.zig = data / "outils" / ("zig-" + built_in("zig.version")) / (std::string("zig") + kExe);
+    t.link = built_in("moteur.liaison");
     return t;
 }
 
-void install_tools(const fs::path& data, const fs::path& programs) {
+void install_tools(const fs::path& data, const fs::path& programs, bool keep) {
     const Tools t = find_tools(data, programs);
     const uint64_t total = std::max<uint64_t>(1, t.missing());
     uint64_t before = 0;
     if (!engine_here(t.engine)) install(Package("moteur"), t.engine, false, before, total);
     if (!fs::exists(t.zig)) install(Package("zig"), t.zig.parent_path(), true, before, total);
-    // Les anciennes versions ne servent plus.
+    if (!keep) remove_old_tools(data, programs);
+    std::printf("[100/100] prêt\n");
+}
+
+void remove_old_tools(const fs::path& data, const fs::path& programs) {
+    const Tools t = find_tools(data, programs);
     for (const fs::path& kept : {data / "moteur" / t.engine.filename(), t.zig.parent_path()}) {
         std::error_code ec;
         std::vector<fs::path> old;
@@ -118,7 +126,6 @@ void install_tools(const fs::path& data, const fs::path& programs) {
             if (const auto name = utf8(f.path().filename()); f.path().filename() != kept.filename() && (kept.filename() == t.engine.filename() ? name.find_first_not_of("0123456789.") == name.npos : name.starts_with("zig-"))) old.push_back(f.path());
         if (fs::exists(kept)) for (auto& f : old) fs::remove_all(f, ec);
     }
-    std::printf("[100/100] prêt\n");
 }
 
 } // namespace ozld::launcher

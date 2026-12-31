@@ -1,8 +1,13 @@
 #include "platform.hpp"
+#include <chrono>
 #include <cstdlib>
 #include <fstream>
 #include <sstream>
 #include <stdexcept>
+#include <thread>
+#ifdef _WIN32
+#include <windows.h>
+#endif
 
 namespace ozld {
 
@@ -31,6 +36,13 @@ void write_file(const fs::path& path, ByteView data) {
         out.write(reinterpret_cast<const char*>(data.data()), std::streamsize(data.size()));
         out.flush();
         if (!out) throw std::runtime_error("écriture impossible : " + utf8(path));
+    }
+    // Un autre programme peut lire l'ancien fichier à cet instant : Windows refuse alors de le remplacer. Il a vite fini.
+    std::error_code ec;
+    for (int i = 0; i < 40; i++) {
+        fs::rename(tmp, path, ec);
+        if (!ec) return;
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
     }
     fs::rename(tmp, path);
 }
@@ -78,9 +90,33 @@ static void parse_config(std::istream& in, Values& values) {
     }
 }
 
+// Texte du fichier, vide s'il n'existe pas. Pendant la lecture, un autre programme peut le remplacer : le jeu et le launcher partagent le carnet.
+static std::string read_shared(const fs::path& path) {
+#ifdef _WIN32
+    HANDLE f = INVALID_HANDLE_VALUE;
+    for (int i = 0; i < 40; i++) { // refusé un instant pendant un remplacement
+        f = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (f != INVALID_HANDLE_VALUE || (GetLastError() != ERROR_ACCESS_DENIED && GetLastError() != ERROR_SHARING_VIOLATION) || fs::is_directory(path)) break;
+        Sleep(5);
+    }
+    if (f == INVALID_HANDLE_VALUE) return {};
+    std::string text;
+    char part[8192];
+    for (DWORD n = 0; ReadFile(f, part, sizeof(part), &n, nullptr) && n;) text.append(part, n);
+    CloseHandle(f);
+    std::erase(text, '\r');
+    return text;
+#else
+    std::ifstream in(path);
+    std::ostringstream out;
+    out << in.rdbuf();
+    return out.str();
+#endif
+}
+
 Values read_values(const fs::path& path) {
     Values values;
-    std::ifstream in(path);
+    std::istringstream in(read_shared(path));
     parse_config(in, values);
     return values;
 }
@@ -95,7 +131,7 @@ Values parse_values(const std::string& text) {
 void update_values(const fs::path& path, const Values& values) {
     std::string text;
     Values left = values;
-    std::ifstream in(path);
+    std::istringstream in(read_shared(path));
     for (std::string line; std::getline(in, line);) {
         const size_t eq = line.find('=');
         const std::string key = eq == std::string::npos ? "" : trim(line.substr(0, eq));
@@ -103,7 +139,6 @@ void update_values(const fs::path& path, const Values& values) {
             if (left.erase(key)) text += key + " = " + values.at(key) + '\n'; // un doublon disparaît
         } else text += line + '\n';
     }
-    in.close();
     for (auto& [key, value] : left) text += key + " = " + value + '\n';
     write_if_changed(path, text);
 }

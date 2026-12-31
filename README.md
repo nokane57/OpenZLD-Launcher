@@ -127,7 +127,7 @@ Tout se règle ou se coupe : le rendu d'origine reste disponible.
 | **Lancer de rayons** | ombres, lumière et reflets de l'eau, au choix, avec une carte graphique capable et Direct3D 12 |
 | **Trophées** | pour les deux jeux, avec un platine |
 | **Commandes** | clavier et manettes, tout est modifiable |
-| **Ambiance** | fonds, police et musiques de chaque jeu, tirés de votre ROM |
+| **Ambiance** | une illustration par jeu, ou des images de votre ROM ; police et musiques de chaque jeu, tirées de votre ROM |
 
 <p align="center"><img src="images/launcher-majora.jpg" alt="Majora's Mask" width="49%"> <img src="images/launcher-reglages.jpg" alt="Réglages" width="49%"></p>
 
@@ -164,5 +164,6 @@ cmake --build build
 
 ## Licence
 
-Le code est sous licence [MIT](LICENSE) ; les bibliothèques utilisées ont [les leurs](LICENCES-TIERCES.md). Les captures montrent les jeux et appartiennent à leurs
+Le code est sous licence [MIT](LICENSE) ; les bibliothèques utilisées ont [les leurs](LICENCES-TIERCES.md). Cette licence ne couvre pas les images de
+l'interface (`launcher/res`). Les captures montrent les jeux et appartiennent à leurs
 ayants droit. *The Legend of Zelda* et Nintendo 64 sont des marques de Nintendo, qui n'a ni approuvé ni soutenu ce projet.

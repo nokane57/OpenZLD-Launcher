@@ -14,6 +14,7 @@
 #include <future>
 #include <imgui.h>
 #include <set>
+#include <span>
 #include <utility>
 
 namespace ozld::launcher {
@@ -27,6 +28,7 @@ struct Preferences {
     int music = 50;                // volume, 0 à 100
     bool playing = true;           // musique en marche
     bool updates = true;           // le launcher se met à jour tout seul
+    bool game_views = false;       // en fond, les images du jeu plutôt que l'illustration du launcher
     bool game_font = true;         // écriture du jeu, sinon celle du système
     Values last_played;            // version -> date
     std::string hardware;          // PC pour lequel des réglages ont été proposés (Hardware::signature)
@@ -96,6 +98,10 @@ private:
     void row(const char* label, const char* help = nullptr); // libellé à gauche, réglage à droite
     bool combo(const char* id, const std::vector<std::string>& names, int& index);
 
+    const Picture& decor_picture(const char* file); // image inscrite dans le programme ; sans texture si elle n'y est pas
+    bool image(const char* file, ImVec2 center, ImVec2 box, ImU32 tint, bool stretch = false); // au plus grand dans `box` ; faux : rien dessiné
+    void end_panel(); // ferme une page et la borde d'or
+
     void fonts(); // l'écriture du jeu affiché
     void background();
     void navigation();
@@ -152,7 +158,7 @@ private:
     void message(std::string title, std::string text);
     void bind(const std::string& name);
     void load(Picture& picture, const fs::path& path, int widest = 0); // widest : réduit l'image, pour une vignette
-    void draw(Picture& picture, const Bytes& file, int widest = 0);
+    void draw(Picture& picture, std::span<const uint8_t> file, int widest = 0);
     void save_settings();
     void save_preferences() { preferences_.save(library_.data() / "launcher.cfg"); }
 
@@ -172,7 +178,7 @@ private:
     struct Installed { mods::Collection all; std::string id; bool pack; };
     std::future<Lists> reading_;
     std::future<Installed> installing_;
-    std::map<std::string, Picture> mod_pictures_, game_pictures_;
+    std::map<std::string, Picture> mod_pictures_, game_pictures_, decors_;
     bool forget_pictures_ = false;
     Music music_;
     const Theme* theme_;

@@ -1,4 +1,5 @@
 #include "platform.hpp"
+#include <cstdio>
 #include <chrono>
 #include <cstdlib>
 #include <fstream>
@@ -91,21 +92,35 @@ static void parse_config(std::istream& in, Values& values) {
 }
 
 // Texte du fichier, vide s'il n'existe pas. Pendant la lecture, un autre programme peut le remplacer : le jeu et le launcher partagent le carnet.
+// Un fichier présent mais illisible lève une erreur : le croire vide ferait perdre son contenu à l'écriture suivante.
 static std::string read_shared(const fs::path& path) {
 #ifdef _WIN32
-    HANDLE f = INVALID_HANDLE_VALUE;
-    for (int i = 0; i < 40; i++) { // refusé un instant pendant un remplacement
-        f = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-        if (f != INVALID_HANDLE_VALUE || (GetLastError() != ERROR_ACCESS_DENIED && GetLastError() != ERROR_SHARING_VIOLATION) || fs::is_directory(path)) break;
-        Sleep(5);
+    fs::path next = path;
+    next += ".tmp"; // présent pendant un remplacement (write_file)
+    DWORD error = 0;
+    for (int i = 0; i < 400; i++, Sleep(5)) { // refusé un instant pendant un remplacement, ou par un antivirus
+        const HANDLE f = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (f == INVALID_HANDLE_VALUE) {
+            error = GetLastError();
+            std::error_code ec;
+            if (fs::is_directory(path, ec)) return {};
+            if (error == ERROR_ACCESS_DENIED || error == ERROR_SHARING_VIOLATION) continue;
+            if (i < 40 && error == ERROR_FILE_NOT_FOUND && (fs::exists(next, ec) || fs::exists(path, ec))) continue;
+            if (error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND || error == ERROR_INVALID_NAME) return {};
+            break;
+        }
+        std::string text;
+        char part[8192];
+        DWORD n = 0;
+        BOOL read;
+        while ((read = ReadFile(f, part, sizeof(part), &n, nullptr)) && n) text.append(part, n);
+        error = GetLastError();
+        CloseHandle(f);
+        if (!read) continue; // lecture interrompue : ne pas la prendre pour la fin du fichier
+        std::erase(text, '\r');
+        return text;
     }
-    if (f == INVALID_HANDLE_VALUE) return {};
-    std::string text;
-    char part[8192];
-    for (DWORD n = 0; ReadFile(f, part, sizeof(part), &n, nullptr) && n;) text.append(part, n);
-    CloseHandle(f);
-    std::erase(text, '\r');
-    return text;
+    throw std::runtime_error("lecture impossible (erreur " + std::to_string(error) + ") : " + utf8(path));
 #else
     std::ifstream in(path);
     std::ostringstream out;
@@ -116,8 +131,10 @@ static std::string read_shared(const fs::path& path) {
 
 Values read_values(const fs::path& path) {
     Values values;
-    std::istringstream in(read_shared(path));
-    parse_config(in, values);
+    try {
+        std::istringstream in(read_shared(path));
+        parse_config(in, values);
+    } catch (const std::runtime_error& e) { std::fprintf(stderr, "%s\n", e.what()); } // `update_values`, elle, refuse d'écrire
     return values;
 }
 

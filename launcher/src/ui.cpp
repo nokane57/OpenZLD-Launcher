@@ -1,4 +1,5 @@
 #include "ui.hpp"
+#include "decor.hpp"
 #include "fonts.hpp"
 #include "names.hpp"
 #include <chrono>
@@ -48,6 +49,7 @@ Preferences Preferences::load(const fs::path& path) {
     p.playing = get("musique.active") != "non";
     p.updates = get("maj.auto") != "non";
     p.game_font = get("ecriture") != "systeme";
+    p.game_views = get("fond.style") == "jeu";
     p.hardware = get("materiel");
     p.background = from_utf8(get("fond")), p.cover = from_utf8(get("jaquette"));
     const std::string accent = get("couleur");
@@ -60,7 +62,7 @@ Preferences Preferences::load(const fs::path& path) {
     return p;
 }
 void Preferences::save(const fs::path& path) const {
-    Values v{{"version", version}, {"fond", utf8(background)}, {"jaquette", utf8(cover)}, {"couleur", accent ? std::format("{:06x}", accent) : ""}, {"musique.volume", std::to_string(music)}, {"musique.active", playing ? "oui" : "non"}, {"ecriture", game_font ? "jeu" : "systeme"}, {"materiel", hardware}, {"maj.auto", updates ? "oui" : "non"}};
+    Values v{{"version", version}, {"fond", utf8(background)}, {"fond.style", game_views ? "jeu" : "illustration"}, {"jaquette", utf8(cover)}, {"couleur", accent ? std::format("{:06x}", accent) : ""}, {"musique.volume", std::to_string(music)}, {"musique.active", playing ? "oui" : "non"}, {"ecriture", game_font ? "jeu" : "systeme"}, {"materiel", hardware}, {"maj.auto", updates ? "oui" : "non"}};
     for (auto& [game, id] : versions) v["jeu." + game] = id;
     for (auto& [id, date] : last_played) v["joue." + id] = date;
     update_values(path, v);
@@ -97,6 +99,7 @@ Ui::~Ui() {
     if (pad_) SDL_GameControllerClose(pad_);
     for (auto* p : {&background_, &former_, &cover_}) if (p->texture) SDL_DestroyTexture(p->texture);
     for (auto& [game, p] : game_pictures_) if (p.texture) SDL_DestroyTexture(p.texture);
+    for (auto& [file, p] : decors_) if (p.texture) SDL_DestroyTexture(p.texture);
     for (auto& [id, p] : mod_pictures_) if (p.texture) SDL_DestroyTexture(p.texture);
 }
 
@@ -283,15 +286,44 @@ void Ui::choose_image(fs::path& target) {
     NFD_FreePathU8(path);
 }
 
+constexpr const char* kDecorPath = "decor:"; // chemin d'une image inscrite dans le programme
+fs::path scenery(const std::string& game) { return std::string(kDecorPath) + (game == "Majora's Mask" ? "temple.jpg" : "heros.jpg"); }
+
+const Ui::Picture& Ui::decor_picture(const char* file) {
+    Picture& p = decors_[file];
+    load(p, std::string(kDecorPath) + file);
+    return p;
+}
+
+bool Ui::image(const char* file, ImVec2 center, ImVec2 box, ImU32 tint, bool stretch) {
+    const Picture& p = decor_picture(file);
+    if (!p.texture) return false;
+    if (const float k = std::min(box.x / p.width, box.y / p.height); !stretch) box = {p.width * k, p.height * k};
+    ImGui::GetWindowDrawList()->AddImage(ImTextureID(p.texture), {center.x - box.x / 2, center.y - box.y / 2}, {center.x + box.x / 2, center.y + box.y / 2}, {0, 0}, {1, 1}, tint);
+    return true;
+}
+
+void Ui::end_panel() {
+    ImGui::EndChild();
+    const ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
+    auto* draw = ImGui::GetWindowDrawList();
+    const auto border = [&](float out, float alpha, float thick) { draw->AddRect({a.x - s(out), a.y - s(out)}, {b.x + s(out), b.y + s(out)}, accent(alpha), s(6 + out), 0, s(thick)); };
+    border(1, 0.25f, 1), border(4, 0.7f, 1.5f);
+    const ImVec2 c{(a.x + b.x) / 2, a.y - s(4)};
+    draw->AddNgonFilled(c, s(8), color(theme_->night), 4), draw->AddNgonFilled(c, s(6), accent(), 4);
+}
+
 void Ui::load(Picture& picture, const fs::path& path, int widest) {
     if (picture.path == path) return;
     if (picture.texture) SDL_DestroyTexture(picture.texture);
     picture = {path};
+    if (const std::string name = utf8(path); name.starts_with(kDecorPath)) return draw(picture, decor(name.substr(std::string_view(kDecorPath).size())), widest);
     if (path.empty() || !fs::exists(path)) return;
     try { draw(picture, read_file(path), widest); } catch (const std::exception&) {} // reste sans image
 }
 
-void Ui::draw(Picture& picture, const Bytes& data, int widest) {
+void Ui::draw(Picture& picture, std::span<const uint8_t> data, int widest) {
+    if (data.empty()) return;
     int w = 0, h = 0;
     stbi_uc* pixels = stbi_load_from_memory(data.data(), int(data.size()), &w, &h, nullptr, 4);
     if (!pixels) return;
@@ -306,7 +338,7 @@ void Ui::draw(Picture& picture, const Bytes& data, int widest) {
     }
     SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "linear");
     picture.texture = SDL_CreateTexture(renderer_, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STATIC, w, h);
-    if (picture.texture) SDL_UpdateTexture(picture.texture, nullptr, pixels, w * 4);
+    if (picture.texture) SDL_SetTextureBlendMode(picture.texture, SDL_BLENDMODE_BLEND), SDL_UpdateTexture(picture.texture, nullptr, pixels, w * 4);
     picture.width = float(w), picture.height = float(h);
     stbi_image_free(pixels);
 }
@@ -412,7 +444,17 @@ void Ui::text(ImFont* font, float size, ImU32 c, const std::string& t) {
 
 bool Ui::button(const std::string& label, bool primary, float width, bool enabled) {
     ImGui::BeginDisabled(!enabled);
-    if (primary) {
+    bool plaque = false;
+    if (primary) { // une plaque dorée ; son cadre déborde un peu du bouton
+        const ImVec2 at = ImGui::GetCursorScreenPos(), size{s(width), s(54)};
+        const bool over = ImGui::IsMouseHoveringRect(at, {at.x + size.x, at.y + size.y});
+        plaque = image("cadre.png", {at.x + size.x / 2, at.y + size.y / 2 - s(6)}, {size.x + s(26), s(92)}, color(over || !enabled ? 0xFFFFFF : 0xE2E2E2, enabled ? 1.f : 0.5f), true);
+    }
+    if (plaque) {
+        for (const auto c : {ImGuiCol_Button, ImGuiCol_ButtonHovered, ImGuiCol_ButtonActive}) ImGui::PushStyleColor(c, IM_COL32(0, 0, 0, 0));
+        ImGui::PushStyleColor(ImGuiCol_Text, color(0xFFF0B8));
+        ImGui::PushFont(bold_, 20);
+    } else if (primary) {
         ImGui::PushStyleColor(ImGuiCol_Button, accent());
         ImGui::PushStyleColor(ImGuiCol_ButtonHovered, accent(0.88f));
         ImGui::PushStyleColor(ImGuiCol_ButtonActive, accent(0.75f));
@@ -481,9 +523,11 @@ void Ui::background() {
     const std::string& id = selected()->id;
     const double now = ImGui::GetTime();
     const fs::path mine = !preferences_.background.empty() && fs::exists(preferences_.background) ? preferences_.background : fs::path();
-    if (const std::string key = id + "|" + utf8(mine); views_id_ != key) {
+    const bool painted = mine.empty() && !preferences_.game_views && !decor(utf8(scenery(selected()->game)).substr(std::string_view(kDecorPath).size())).empty();
+    if (const std::string key = id + "|" + utf8(mine) + (painted ? "|peint" : ""); views_id_ != key) {
         views_id_ = key, view_ = 0, views_.clear();
         if (const fs::path dir = library_.ambience(id); !mine.empty()) views_ = {mine};
+        else if (painted) views_ = {scenery(selected()->game)};
         else if (!dir.empty()) {
             for (auto& f : fs::directory_iterator(dir)) if (f.path().extension() == ".jpg") views_.push_back(f.path());
             std::ranges::sort(views_);
@@ -518,10 +562,11 @@ void Ui::background() {
         draw->AddRectFilledMultiColor({0, 0}, {size.x * 0.6f, size.y}, dark, clear, clear, dark);
         draw->AddRectFilledMultiColor({0, size.y - s(230)}, size, clear, clear, dark, dark);
         draw->AddRectFilledMultiColor({0, 0}, {size.x, s(110)}, color(theme_->night, 0.7f), color(theme_->night, 0.7f), clear, clear);
-    } else draw->AddRectFilled({0, 0}, size, color(theme_->night, 0.9f));
+    } else draw->AddRectFilled({0, 0}, size, color(theme_->night, 0.72f));
 }
 
 void Ui::navigation() {
+    image("embleme.png", {s(34), s(41)}, {s(46), s(46)}, color(0xFFFFFF));
     ImGui::SetCursorPos({s(64), s(30)});
     const std::pair<Page, const char*> pages[] = {{Page::Home, "Accueil"}, {Page::Settings, "Paramètres"}, {Page::Trophies, "Trophées"}, {Page::Mods, "Mods"}, {Page::Manage, "Gestion du jeu"}};
     for (auto [page, name] : pages) {
@@ -534,7 +579,11 @@ void Ui::navigation() {
         const bool on = page_ == page;
         auto* draw = ImGui::GetWindowDrawList();
         draw->AddText(at, color(on || ImGui::IsItemHovered() ? kInk : theme_->dim), name);
-        if (on) draw->AddRectFilled({at.x, at.y + size.y + s(5)}, {at.x + size.x, at.y + size.y + s(7)}, accent());
+        if (on) {
+            const float y = at.y + size.y + s(6), x = at.x + size.x / 2;
+            draw->AddRectFilledMultiColor({at.x, y - s(1)}, {x, y + s(1)}, accent(0), accent(), accent(), accent(0)), draw->AddRectFilledMultiColor({x, y - s(1)}, {at.x + size.x, y + s(1)}, accent(), accent(0), accent(0), accent());
+            draw->AddNgonFilled({x, y}, s(5), accent(), 4);
+        }
         ImGui::PopFont();
         ImGui::SameLine(0, s(32));
     }
@@ -687,10 +736,10 @@ void Ui::games(const std::string& now) {
         const Theme& look = theme_of(game);
         auto* draw = ImGui::GetWindowDrawList();
         draw->AddRectFilled(at, end, color(look.panel), s(6));
-        if (last) {
-            const fs::path dir = library_.ambience(last->id);
+        {
+            const fs::path dir = last ? library_.ambience(last->id) : fs::path();
             Picture& p = game_pictures_[game];
-            load(p, dir.empty() ? library_.picture(last->id) : dir / "01.jpg", int(w));
+            load(p, !last ? scenery(game) : dir.empty() ? library_.picture(last->id) : dir / "01.jpg", int(w));
             if (p.texture) {
                 const float k = std::max(w / p.width, h / p.height), u = w / (p.width * k), v = h / (p.height * k);
                 draw->AddImageRounded(ImTextureID(p.texture), at, end, {(1 - u) / 2, (1 - v) / 2}, {(1 + u) / 2, (1 + v) / 2}, color(0xFFFFFF, on || over ? 1.f : 0.6f), s(6));
@@ -745,7 +794,7 @@ void Ui::settings() {
         ImGui::Dummy({0, s(6)});
         text(ui_, 14, color(theme_->dim), "Ces réglages s'appliquent au prochain lancement du jeu.");
     }
-    ImGui::EndChild();
+    end_panel();
     if (!ImGui::IsAnyItemActive()) save_settings();
 }
 
@@ -1084,7 +1133,10 @@ void Ui::look_settings() {
         ImGui::Dummy({0, s(12)});
         ImGui::PopID();
     };
-    image("Image de fond", "Sans choix de votre part, un diaporama du jeu choisi, tiré de votre ROM.", preferences_.background, "Diaporama du jeu");
+    row("Fond", "L'illustration du launcher, ou les images du jeu tirées de votre ROM.");
+    int views = preferences_.game_views;
+    if (combo("##fond", {"Illustration", "Images du jeu"}, views)) preferences_.game_views = views == 1, save_preferences();
+    image("Votre image de fond", "Elle remplace le fond choisi au-dessus.", preferences_.background, "Aucune");
     row("Fonds et musique du jeu", "À refaire après un changement de textures, pour que les fonds les montrent.");
     if (button("Refaire", false, 0, selected()->ready() && !library_.busy())) run(Job::Ambience, selected()->id);
     if (library_.busy() && library_.job() == Job::Ambience) progress_bar(300);
@@ -1213,10 +1265,13 @@ void Ui::update_settings() {
 // Une ligne discrète en bas à droite de l'accueil, jamais une fenêtre à fermer.
 void Ui::update_banner() {
     using State = Updater::State;
-    if (!updater_) return;
-    const State now = updater_->state();
+    const State now = updater_ ? updater_->state() : State::Idle;
     const bool ready = now == State::Ready, there = now == State::Available, done = !updated_from_.empty();
-    if (hide_banner_ || (!ready && !there && !done)) return;
+    if (hide_banner_ || (!ready && !there && !done)) {
+        const ImVec2 size = ImGui::GetIO().DisplaySize;
+        image("logo.png", {size.x - s(170), size.y - s(112)}, {s(260), s(170)}, color(0xFFFFFF));
+        return;
+    }
     const std::string which = ready || there ? updater_->version() : version();
     const ImVec2 size = ImGui::GetIO().DisplaySize, box{s(390), s(112)};
     ImGui::SetCursorPos({size.x - box.x - s(40), size.y - box.y - s(32)});
@@ -1232,7 +1287,7 @@ void Ui::update_banner() {
     if (button("Nouveautés")) open_page(updater_->page(which));
     ImGui::SameLine();
     if (button("Masquer")) hide_banner_ = true;
-    ImGui::EndChild();
+    end_panel();
 }
 
 void Ui::choose_mod(bool folder, bool pack) {
@@ -1303,7 +1358,7 @@ void Ui::trophies() {
     const auto* set = trophies::find(game);
     if (!set) {
         text(ui_, 16, color(theme_->dim), "Pas encore de trophées pour ce jeu.");
-        return ImGui::EndChild();
+        return end_panel();
     }
     if (!book_ || book_->list().data() != set->list.data() || ImGui::GetTime() - book_time_ > 2)
         book_.emplace(trophies::Book::file(library_.data(), *set), *set), book_time_ = ImGui::GetTime();
@@ -1336,7 +1391,9 @@ void Ui::trophies() {
             constexpr std::array<uint32_t, 4> kMetal{0xCC8550, 0xC8D2E0, 0xFACC54, 0x9EE6F5};
             ImGui::TableNextColumn();
             const ImVec2 at = ImGui::GetCursorScreenPos();
-            cup({at.x, at.y + s(4)}, s(40), has ? color(kMetal[size_t(t.grade)]) : color(0x4C5550));
+            constexpr std::array kMedals{"bronze.png", "argent.png", "or.png", "coupe.png"};
+            if (!image(kMedals[size_t(t.grade)], {at.x + s(22), at.y + s(25)}, {s(44), s(50)}, has ? color(0xFFFFFF) : color(0x4A524D, 0.6f)))
+                cup({at.x, at.y + s(4)}, s(40), has ? color(kMetal[size_t(t.grade)]) : color(0x4C5550));
             const float x = ImGui::GetCursorPosX() + s(54);
             ImGui::SetCursorPosX(x);
             text(bold_, 17, has ? color(kInk) : color(theme_->dim), t.name);
@@ -1350,7 +1407,7 @@ void Ui::trophies() {
         }
         ImGui::EndTable();
     }
-    ImGui::EndChild();
+    end_panel();
 }
 
 void Ui::mods() {
@@ -1390,7 +1447,7 @@ void Ui::mods() {
         ImGui::EndDisabled();
         ImGui::EndTable();
     }
-    ImGui::EndChild();
+    end_panel();
 }
 
 void Ui::mod_row(const mods::Mod& mod, const mods::Target& target, bool first, bool last) {
@@ -1551,7 +1608,7 @@ void Ui::manage() {
         ImGui::EndChild();
         ImGui::PopStyleColor();
     }
-    ImGui::EndChild();
+    end_panel();
 }
 
 void Ui::dialogs() {

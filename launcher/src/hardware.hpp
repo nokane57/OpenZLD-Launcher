@@ -14,6 +14,7 @@ struct Hardware {
     std::string processor;
     int threads = 0, memory = 0; // memory : Mo
     int width = 0, height = 0, rate = 0; // écran, en points et en images par seconde
+    int rays = -1;                       // lancer de rayons dans les shaders (DXR 1.1) : 1 oui, 0 non, -1 inconnu
 
     bool known() const { return !graphics.empty() && speed > 0 && height > 0; }
     // Ce qui, en changeant, justifie de reproposer des réglages. La vitesse n'en fait pas partie : elle varie d'une mesure à l'autre.
@@ -22,7 +23,7 @@ struct Hardware {
 
 // Carte, processeur et mémoire. Prend jusqu'à une seconde : à appeler hors du fil de l'interface. L'écran est à remplir par l'appelant.
 Hardware detect();
-// Pour les essais : « nom|Mo de la carte|vitesse|processeur|threads|Mo de mémoire|largeur|hauteur|images par seconde ». Lève une erreur si incomplet.
+// Pour les essais : « nom|Mo de la carte|vitesse|processeur|threads|Mo de mémoire|largeur|hauteur|images par seconde », puis « |1 » ou « |0 » pour le lancer de rayons. Lève une erreur si incomplet.
 Hardware parse_hardware(const std::string& text);
 
 // Réglages d'image conseillés ; tout le reste (son, commandes, glitchs, filtre) reste celui de `now`. Vide si le PC n'a pas pu être mesuré.

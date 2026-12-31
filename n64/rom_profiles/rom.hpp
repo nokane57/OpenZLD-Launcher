@@ -39,12 +39,19 @@ struct CodeSegment {
 enum class HookKind {
     Replace,  // remplace la fonction
     Before,   // s'exécute juste avant elle
+    Filter,   // s'exécute juste avant elle, et peut l'annuler en mettant 1 dans le registre 0, que le code traduit ne lit jamais
     Isolated, // la remplace seulement sans noyau (tests) ; le jeu garde son propre code
 };
 struct NativeHook {
     uint32_t address;
     const char* name;
     HookKind kind = HookKind::Replace;
+};
+
+// Instruction qui retire de la vie à un boss gardant la sienne hors de l'endroit commun à tous les personnages.
+struct OwnLife {
+    uint32_t address;
+    uint8_t bytes; // taille du nombre
 };
 
 // Norme vidéo : elle fixe la cadence du jeu et l'horloge du son.
@@ -74,6 +81,7 @@ struct Game {
     bool flash;             // sauvegarde en mémoire flash de 128 Kio, sinon en SRAM de 32 Kio
     uint32_t graphics_list; // première tâche graphique en attente dans l'ordonnanceur du jeu
     const char* save_mark;  // marque inscrite dans chaque partie enregistrée
+    uint32_t life;          // vie d'un personnage, un octet ; les dégâts qu'il vient de recevoir sont dans l'octet suivant
 };
 extern const Game kOcarina, kMajora;
 
@@ -95,6 +103,7 @@ struct Profile {
     System system = {};
     CodeSegment n64dd = {}; // prise en charge du lecteur 64DD, cartouches seulement ; dma_index 0 : absent
     const Game* game = &kOcarina;
+    std::vector<OwnLife> own_lives = {}; // King Dodongo, Barinade
 
     // Majora's Mask GameCube, bien qu'européenne, est une version 60 Hz : son code audio fixe la cadence à 60 sans regarder la norme
     // de la console, et le refus des consoles non européennes, présent sur les cartouches, y a été retiré.

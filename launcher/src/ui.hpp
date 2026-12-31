@@ -103,6 +103,7 @@ private:
     std::string advice_text(const Settings& best); // ce qui changerait, une ligne chacun
     void computer(); // le PC et ses réglages conseillés, en haut des réglages d'image
     void image_settings();
+    void ray_settings();
     void texture_settings();
     void sound_settings();
     void controls_settings();

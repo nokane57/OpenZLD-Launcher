@@ -33,15 +33,46 @@ jobs:
           New-Item -ItemType Directory OpenZLD-Launcher > $null
           Copy-Item build/bin/OpenZLD-Launcher.exe, build/bin/SDL2.dll, openzld.cfg, LICENCES-TIERCES.md OpenZLD-Launcher
           Copy-Item LICENSE OpenZLD-Launcher/LICENSE.txt
-          Compress-Archive OpenZLD-Launcher build/OpenZLD-Launcher-windows.zip
+          Compress-Archive OpenZLD-Launcher build/OpenZLD-Launcher-windows-portable.zip
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Q paquets\windows.iss
           if ($LASTEXITCODE) { exit 1 }
+      - name: Installer ailleurs que sur C:, sans ROM
+        shell: pwsh
+        run: |
+          function Installer($dossier) {
+            $p = Start-Process -Wait -PassThru build/OpenZLD-Launcher-Installation.exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/DIR=`"$dossier`""
+            if ($p.ExitCode) { throw "installation : code $($p.ExitCode)" }
+          }
+          function Ouvrir($dossier) {
+            $p = Start-Process -Wait -PassThru "$dossier/OpenZLD-Launcher.exe" -WorkingDirectory $env:TEMP -ArgumentList '--script', '60:end'
+            if ($p.ExitCode) { throw "launcher : code $($p.ExitCode)" }
+          }
+          $ancien = "$env:LOCALAPPDATA/OpenZLD"
+          Installer 'D:/Jeux/Open ZLD'
+          Ouvrir 'D:/Jeux/Open ZLD'
+          if (-not (Test-Path 'D:/Jeux/Open ZLD/data')) { throw "rien n'a été écrit sur le disque choisi" }
+          if (Test-Path $ancien) { throw "le launcher a écrit hors du dossier choisi" }
+          # Une sauvegarde survit à une réinstallation et à la désinstallation.
+          New-Item -ItemType Directory -Force 'D:/Jeux/Open ZLD/data/saves' > $null
+          Set-Content 'D:/Jeux/Open ZLD/data/saves/essai.sav' 'intacte'
+          Installer 'D:/Jeux/Open ZLD'
+          Start-Process -Wait 'D:/Jeux/Open ZLD/unins000.exe' -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'
+          Start-Sleep 5
+          if ((Get-Content 'D:/Jeux/Open ZLD/data/saves/essai.sav') -ne 'intacte') { throw 'sauvegarde perdue' }
+          # Une installation d'avant la 0.27.0 garde son dossier.
+          New-Item -ItemType Directory "$ancien/roms", "$ancien/data/saves" > $null
+          Set-Content "$ancien/openzld.cfg" "n64.rom_dir.windows = roms`nn64.rom_dir.linux = roms`ndata_dir = data"
+          Set-Content "$ancien/data/saves/essai.sav" 'ancienne'
+          Installer 'D:/Jeux/Ancien'
+          Ouvrir 'D:/Jeux/Ancien'
+          if (Test-Path 'D:/Jeux/Ancien/openzld.cfg') { throw "l'ancien dossier n'est plus utilisé" }
+          if ((Get-Content "$ancien/data/saves/essai.sav") -ne 'ancienne') { throw 'ancienne sauvegarde perdue' }
       - uses: actions/upload-artifact@v4
         with:
           name: windows
           if-no-files-found: error
           path: |
-            build/OpenZLD-Launcher-windows.zip
+            build/OpenZLD-Launcher-windows-portable.zip
             build/OpenZLD-Launcher-Installation.exe
       - uses: actions/upload-artifact@v4
         with: { name: fenetre-windows, path: essai/fenetre.bmp }

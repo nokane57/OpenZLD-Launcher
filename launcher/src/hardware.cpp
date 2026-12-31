@@ -10,6 +10,7 @@
 #include <thread>
 #ifdef _WIN32
 #include <d3d11.h>
+#include <d3d12.h>
 #include <d3dcompiler.h>
 #include <dxgi.h>
 #include <windows.h>
@@ -97,6 +98,19 @@ float4 ps(V v) : SV_Target { float4 c = 0; for (int i = 0; i < 8; i++) c += t.Sa
     }
     return best;
 }
+
+// La même question que le moteur, posée à Direct3D 12. Chargé à la demande : le launcher marche sans lui.
+int traces_rays(IDXGIAdapter1* adapter) {
+    const HMODULE dll = LoadLibraryExW(L"d3d12.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+    if (!dll) return 0;
+    const auto create = reinterpret_cast<PFN_D3D12_CREATE_DEVICE>(reinterpret_cast<void*>(GetProcAddress(dll, "D3D12CreateDevice")));
+    ComPtr<ID3D12Device> device;
+    if (!create || FAILED(create(adapter, D3D_FEATURE_LEVEL_12_0, IID_PPV_ARGS(&device)))) return 0;
+    D3D12_FEATURE_DATA_D3D12_OPTIONS5 can{};
+    D3D12_FEATURE_DATA_SHADER_MODEL model{D3D_SHADER_MODEL_6_5};
+    return SUCCEEDED(device->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS5, &can, sizeof(can))) && can.RaytracingTier >= D3D12_RAYTRACING_TIER_1_1 &&
+           SUCCEEDED(device->CheckFeatureSupport(D3D12_FEATURE_SHADER_MODEL, &model, sizeof(model))) && model.HighestShaderModel >= D3D_SHADER_MODEL_6_5;
+}
 } // namespace
 
 Hardware detect() {
@@ -118,7 +132,7 @@ Hardware detect() {
         if (FAILED(adapter->GetDesc1(&d)) || d.Flags & (DXGI_ADAPTER_FLAG_REMOTE | DXGI_ADAPTER_FLAG_SOFTWARE) || (chosen && d.DedicatedVideoMemory <= most)) continue;
         chosen = adapter, most = d.DedicatedVideoMemory, pc.graphics = text_of(d.Description), pc.video_memory = int(most >> 20);
     }
-    if (chosen) pc.speed = measure(chosen.Get());
+    if (chosen) pc.speed = measure(chosen.Get()), pc.rays = traces_rays(chosen.Get());
     return pc;
 }
 #else
@@ -135,8 +149,8 @@ Hardware parse_hardware(const std::string& text) {
     std::vector<std::string> p;
     std::stringstream all(text);
     for (std::string item; std::getline(all, item, '|');) p.push_back(item);
-    if (p.size() != 9) throw std::runtime_error("matériel incomplet : " + text);
-    return {p[0], std::stoi(p[1]), std::stod(p[2]), p[3], std::stoi(p[4]), std::stoi(p[5]), std::stoi(p[6]), std::stoi(p[7]), std::stoi(p[8])};
+    if (p.size() != 9 && p.size() != 10) throw std::runtime_error("matériel incomplet : " + text);
+    return {p[0], std::stoi(p[1]), std::stod(p[2]), p[3], std::stoi(p[4]), std::stoi(p[5]), std::stoi(p[6]), std::stoi(p[7]), std::stoi(p[8]), p.size() > 9 ? std::stoi(p[9]) : -1};
 }
 
 // ---------------------------------------------------------------- réglages conseillés
@@ -145,9 +159,11 @@ namespace {
 // Relevé sur une RTX 5060 (34 milliards de points par seconde), scène du titre, d'après son occupation. En 8K elle n'affiche pourtant que 110 images
 // par seconde quand ce compte en promet le triple : on ne lui demande donc que le tiers de sa vitesse. Aucune autre carte n'a été essayée.
 constexpr double kBase = 2.6, kLook = 0.3, kShade = 0.4, kSun = 0.6, kSample = 1.8, kImage = 5e6, kBudget = 0.35;
+// Lancer de rayons, sur la même carte : 2,3 ms par image en 4K, 12 ms avec les ombres au plus haut, d'après ses horloges.
+constexpr double kRays = 10, kFullRays = 45;
 // Travail d'un point d'une image du jeu, compté en points de `measure`.
 double cost(const Settings& s) {
-    return kBase + (s.realism >= 1 ? kLook : 0) + (s.realism >= 2 ? kShade : 0) + (s.realism >= 3 ? kSun : 0) + kSample * std::max(0, s.msaa - 1);
+    return kBase + (s.realism >= 1 ? kLook : 0) + (s.realism >= 2 ? kShade : 0) + (s.realism >= 3 ? kSun : 0) + (s.realism >= 3 && s.rays ? s.ray_shadows == 3 ? kFullRays : kRays : 0) + kSample * std::max(0, s.msaa - 1);
 }
 int frames(const Settings& s) { return s.fps ? s.fps : 20; }
 

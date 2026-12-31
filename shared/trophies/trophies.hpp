@@ -1,8 +1,10 @@
 #pragma once
 // Trophées de chaque jeu : leur liste, et le carnet de ceux qui sont gagnés. Le jeu y écrit, le launcher le lit.
+#include "difficulty.hpp"
 #include "platform.hpp"
 #include <span>
 #include <string>
+#include <vector>
 
 namespace ozld::trophies {
 
@@ -40,6 +42,12 @@ public:
     // Temps de jeu d'une partie, pauses exclues, en secondes ; négatif : inconnu (partie commencée avant les trophées).
     double time(const std::string& game) const;
     void set_time(const std::string& game, double seconds);
+    // Parties créées avec une difficulté : « partie.<numéro> » garde celle choisie, « emplacement.<version>.<rang> » le numéro qui s'y joue.
+    std::string note(const std::string& key) const;
+    void set_note(const std::string& key, const std::string& value);
+    // La fin du jeu dans une difficulté donne aussi les trophées des moins dures. Renvoie ceux qui sont nouveaux.
+    std::vector<std::string> finished(Level level);
+    bool hardcore() const { return has(trophy_of(Level::Hard)); } // ouvert par la fin en Difficile
     void save(); // sans effet si rien n'a changé
 private:
     fs::path path_;

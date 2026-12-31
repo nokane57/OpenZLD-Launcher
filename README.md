@@ -24,8 +24,8 @@ Ce n'est pas un émulateur : le code du jeu est traduit en C++, puis compilé po
 
 | Système | Fichier | |
 |---|---|---|
-| **Windows 10 / 11** | `OpenZLD-Launcher-Installation.exe` | installateur, sans droits d'administrateur |
-| **Windows, portable** | `OpenZLD-Launcher-windows.zip` | à décompresser où vous voulez ; tout reste dans ce dossier |
+| **Windows 10 / 11** | `OpenZLD-Launcher-Installation.exe` | installateur : vous choisissez le disque et le dossier, et tout y va (moteur, jeux, packs, sauvegardes) ; sans droits d'administrateur |
+| **Windows, portable** | `OpenZLD-Launcher-windows-portable.zip` | **rien à installer** : à décompresser où vous voulez, clé USB comprise ; tout reste dans ce dossier |
 | **Steam Deck, Linux** | `OpenZLD-Launcher.flatpak` | voir ci-dessous |
 | **Ubuntu 24.04, Debian 13 et plus récents** | `OpenZLD-Launcher-linux-amd64.deb` | `sudo apt install ./OpenZLD-Launcher-linux-amd64.deb` |
 
@@ -119,6 +119,8 @@ Tout se règle ou se coupe : le rendu d'origine reste disponible.
 | **Image** | rendu d'origine à « Nouvelle génération », échelle de 25 % à la 8K, grand écran, anticrénelage, réglages conseillés pour votre PC |
 | **Fluidité** | 30, 60, 100 images par seconde, plus, ou sans limite ; la vitesse du jeu ne change pas |
 | **Textures et mods** | posez une archive `.zip` dans le dossier et choisissez-la ; aucun pack n'est fourni ([guide](MODS.md)) |
+| **Difficultés** | Facile, Normal, Difficile et Hardcore, choisies en créant une partie ; Normal est le jeu d'origine |
+| **Lancer de rayons** | ombres, lumière et reflets de l'eau, au choix, avec une carte graphique capable et Direct3D 12 |
 | **Trophées** | pour les deux jeux, avec un platine |
 | **Commandes** | clavier et manettes, tout est modifiable |
 | **Ambiance** | fonds, police et musiques de chaque jeu, tirés de votre ROM |
@@ -139,7 +141,7 @@ Tout se règle ou se coupe : le rendu d'origine reste disponible.
 
 | | |
 |---|---|
-| Windows, installateur | `%LOCALAPPDATA%\OpenZLD` |
+| Windows, installateur | dans le dossier choisi à l'installation (avant la 0.27.0 : `%LOCALAPPDATA%\OpenZLD`) |
 | Windows, portable | à côté du launcher |
 | Linux, `.deb` | `~/.local/share/OpenZLD` |
 | Linux, Flatpak | `~/.var/app/io.github.nokane57.OpenZLDLauncher/data/OpenZLD` |

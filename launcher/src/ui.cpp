@@ -808,6 +808,40 @@ void Ui::computer() {
     ImGui::Dummy({0, s(14)});
 }
 
+void Ui::ray_settings() {
+    const char* missing = nullptr;
+#ifndef _WIN32
+    missing = "Pas encore disponible sous Linux : les ombres et reflets classiques servent à la place.";
+#else
+    if (settings_.graphics_api == "vulkan") missing = "Il demande Direct3D 12 : choisissez « Automatique » ou « Direct3D 12 » dans Interface graphique, plus bas.";
+    else if (pc_.rays == 0) missing = "Cette carte graphique ne sait pas lancer de rayons : les ombres et reflets classiques servent à la place.";
+#endif
+    row("Lancer de rayons", missing ? missing : "Ombres, lumière renvoyée par le décor et reflets de l'eau suivent de vrais rayons, même hors de l'image. Demande une carte graphique "
+                                                "récente ; si elle ne suit pas, le rendu classique reste le plus rapide.");
+    using Levels = std::array<int, 4>; // ombres, reflets, lumière indirecte, débruitage
+    constexpr std::array<Levels, 3> ready{{{1, 1, 1, 1}, {2, 2, 2, 2}, {3, 3, 3, 3}}};
+    const Levels now{settings_.ray_shadows, settings_.ray_reflections, settings_.ray_indirect, settings_.ray_smoothing};
+    int level = !settings_.rays ? 0 : 4;
+    for (int i = 0; settings_.rays && i < 3; i++) if (ready[size_t(i)] == now) level = i + 1;
+    ImGui::BeginDisabled(missing != nullptr);
+    if (combo("##rayons", {"Non", "Léger", "Équilibré", "Maximal", "Personnalisé"}, level)) {
+        settings_.rays = level > 0;
+        if (level > 0 && level < 4) std::tie(settings_.ray_shadows, settings_.ray_reflections, settings_.ray_indirect, settings_.ray_smoothing) = std::tuple_cat(ready[size_t(level - 1)]);
+        else if (level == 4) settings_.ray_smoothing = settings_.ray_smoothing == 3 ? 2 : 3; // un premier écart, à doser ci-dessous
+    }
+    if (settings_.rays) {
+        const auto part = [&](const char* name, const char* id, int& value, const char* none, const char* help) {
+            row(name, help);
+            combo(id, {none, "Basse", "Moyenne", "Haute"}, value);
+        };
+        part("Rayons : ombres", "##rombres", settings_.ray_shadows, "Classiques", "Haute : à la définition de l'image, cinq fois plus de travail en 4K.");
+        part("Rayons : reflets de l'eau", "##rreflets", settings_.ray_reflections, "Classiques", "Plus haut, l'eau reflète plus loin.");
+        part("Rayons : lumière indirecte", "##rindirecte", settings_.ray_indirect, "Aucune", "Les murs et le sol se renvoient leur couleur.");
+        part("Rayons : débruitage", "##rdebruit", settings_.ray_smoothing, "Aucun", "Efface le grain. Sans lui, l'image est plus nette mais grésille.");
+    }
+    ImGui::EndDisabled();
+}
+
 void Ui::image_settings() {
     row("Rendu", settings_.realism == 3 ? "Le rendu réaliste, plus de vraies ombres, l'eau, la brume et les lumières, à doser ci-dessous."
                                         : "Réaliste : ombres de contact, brume, halo des lumières et couleurs de film. Naturel : les couleurs et le halo seulement.");
@@ -824,6 +858,7 @@ void Ui::image_settings() {
         part("Brume et rayons de lumière", "##brume", settings_.mist);
         part("Nuages", "##ciel", settings_.sky);
         part("Herbe et feuillages", "##herbe", settings_.grass, "De vrais brins poussent là où le sol du jeu est vert ; les arbres et buissons bougent au vent. Moins d'herbe allège aussi le travail de la carte graphique.");
+        ray_settings();
     }
 
     row("Format de l'image", "Le grand écran montre plus de décor sur les côtés. Des objets peuvent y apparaître tard : le jeu était prévu pour le 4:3.");
@@ -963,6 +998,8 @@ void Ui::texture_settings() {
 void Ui::sound_settings() {
     row("Volume");
     ImGui::SliderInt("##volume", &settings_.volume, 0, 100, "%d %%", ImGuiSliderFlags_AlwaysClamp);
+    row("Voix des personnages", "Fichiers du dossier data/voix. 0 % : seulement le texte.");
+    ImGui::SliderInt("##voix", &settings_.voices, 0, 100, "%d %%", ImGuiSliderFlags_AlwaysClamp);
     row("Sortie", "Si elle est débranchée, le jeu utilise celle du système.");
     std::vector<std::string> names{"Celle du système"};
     for (int i = 0; i < SDL_GetNumAudioDevices(0); i++) if (const char* n = SDL_GetAudioDeviceName(i, 0)) names.push_back(n);

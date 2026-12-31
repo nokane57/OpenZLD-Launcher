@@ -28,6 +28,9 @@ struct Settings {
     bool three_point = true;        // filtre de textures de la console ; sinon bilinéaire
     bool smooth_edges = true;       // contours lissés dans l'image finie
     int shadows = 100, relief = 100, lights = 100, water = 100, mist = 100, sky = 100, grass = 100; // force de chaque effet du rendu 3, en %
+    // Lancer de rayons, en plus du rendu 3 et en Direct3D 12 seulement. Chaque qualité va de 0 (le rendu classique s'en charge) à 3.
+    bool rays = false;
+    int ray_shadows = 2, ray_reflections = 2, ray_indirect = 2, ray_smoothing = 2;
     int realism = 2;                // 0 : image de la console ; 1 : couleurs et halo ; 2 : ombrage et ombres en plus ; 3 : ombres portées du soleil, relief et reflets (essai)
     int fps = 60;                   // images affichées par seconde ; 0 : celles du jeu (17 à 20) ; kUnlimited : autant que possible
     bool wide = false;              // champ de vision élargi à toute la fenêtre
@@ -36,6 +39,7 @@ struct Settings {
     bool fix_glitches = true; // corrige les failles des speedruns ; sinon le jeu garde les siennes
 
     int volume = 100;         // pour cent
+    int voices = 100;         // voix des personnages, pour cent du volume ; 0 : aucune
     std::string audio_device; // vide : celui du système
 
     BindingSet keyboard = default_keyboard(), pad = default_pad();

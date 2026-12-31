@@ -25,8 +25,13 @@ constexpr Trophy kOcarina[] = {
     {"ombre", "Le sage de l'ombre", "Recevoir le médaillon de l'ombre.", Silver, false},
     {"esprit", "Le sage de l'esprit", "Recevoir le médaillon de l'esprit.", Silver, false},
     {"fleches_lumiere", "Le cadeau de Zelda", "Recevoir les flèches de lumière.", Silver, false},
-    {"ganon", "Le héros du Temps", "Vaincre Ganon et finir le jeu.", Gold, false},
+    {"ganon", "La chute du tyran", "Vaincre Ganon et finir le jeu.", Gold, false},
     {kFast, "Plus vite que le Temps", "Finir le jeu en moins de 7 heures. Le temps passé en pause ne compte pas.", Gold, false},
+    // Difficultés
+    {"difficulte_facile", "Aventurier", "Finir le jeu en Facile.", Bronze, false},
+    {"difficulte_normal", "Héros du temps", "Finir le jeu en Normal.", Silver, false},
+    {"difficulte_difficile", "Héros légendaire", "Finir le jeu en Difficile. Ouvre le mode Hardcore.", Gold, false},
+    {"difficulte_hardcore", "Héros ultime", "Finir le jeu en Hardcore.", Gold, false},
     // Musique
     {"chants_enfance", "Les airs d'autrefois", "Apprendre la berceuse de Zelda, les chants d'Epona, de Saria, du soleil, du temps et des tempêtes.", Silver, true},
     {"chants_voyage", "Voyager en musique", "Apprendre les six airs qui mènent aux temples.", Silver, true},
@@ -76,6 +81,11 @@ constexpr Trophy kMajora[] = {
     {"lune", "Un pré sur la Lune", "Atteindre la Lune avec les masques des quatre boss.", Silver, false},
     {"majora", "L'aube d'un nouveau jour", "Vaincre Majora et finir le jeu.", Gold, false},
     {kFast, "Avant que la Lune tombe", "Finir le jeu en moins de 7 heures. Le temps passé en pause ne compte pas.", Gold, false},
+    // Difficultés
+    {"difficulte_facile", "Aventurier", "Finir le jeu en Facile.", Bronze, false},
+    {"difficulte_normal", "Héros du temps", "Finir le jeu en Normal.", Silver, false},
+    {"difficulte_difficile", "Héros légendaire", "Finir le jeu en Difficile. Ouvre le mode Hardcore.", Gold, false},
+    {"difficulte_hardcore", "Héros ultime", "Finir le jeu en Hardcore.", Gold, false},
     // Musique et voyage
     {"epona", "Retrouvailles au ranch", "Apprendre le chant d'Epona.", Bronze, true},
     {"envol", "Sur les ailes du hibou", "Apprendre le chant de l'envol.", Bronze, true},
@@ -144,6 +154,19 @@ double Book::time(const std::string& game) const {
 void Book::set_time(const std::string& game, double seconds) {
     const std::string value = seconds < 0 ? "inconnu" : std::format("{:.1f}", seconds);
     if (auto& v = values_["temps." + game]; v != value) v = value, changed_ = true;
+}
+std::string Book::note(const std::string& key) const {
+    const auto it = values_.find(key);
+    return it == values_.end() ? "" : it->second;
+}
+void Book::set_note(const std::string& key, const std::string& value) {
+    if (auto& v = values_[key]; v != value) v = value, changed_ = true;
+}
+std::vector<std::string> Book::finished(Level level) {
+    std::vector<std::string> out;
+    for (size_t i = level == Level::Normal ? 1 : 0; i <= size_t(level); i++) // Normal ne donne pas Facile : rien ne le demande
+        if (const std::string id = trophy_of(Level(i)); unlock(id)) out.push_back(id);
+    return out;
 }
 void Book::save() {
     if (!changed_) return;

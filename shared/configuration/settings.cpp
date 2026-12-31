@@ -70,11 +70,17 @@ Settings Settings::load(const fs::path& path) {
     number(v, "image.brume", s.mist, 0, 100);
     number(v, "image.ciel", s.sky, 0, 100);
     number(v, "image.herbe", s.grass, 0, 100);
+    flag(v, "rayons.actifs", s.rays);
+    number(v, "rayons.ombres", s.ray_shadows, 0, 3);
+    number(v, "rayons.reflets", s.ray_reflections, 0, 3);
+    number(v, "rayons.lumiere_indirecte", s.ray_indirect, 0, 3);
+    number(v, "rayons.debruitage", s.ray_smoothing, 0, 3);
     if (const auto it = v.find("image.ips"); it != v.end() && it->second == "illimite") s.fps = kUnlimited;
     else number(v, "image.ips", s.fps, 0, kUnlimited);
     if (s.fps > 0) s.fps = std::max(s.fps, 30);
     if (const auto it = v.find("image.api"); it != v.end() && (it->second == "d3d12" || it->second == "vulkan")) s.graphics_api = it->second;
     number(v, "son.volume", s.volume, 0, 100);
+    number(v, "son.voix", s.voices, 0, 100);
     if (const auto it = v.find("son.sortie"); it != v.end()) s.audio_device = it->second;
     number(v, "manette.zone_morte", s.dead_zone, 0, 60);
     number(v, "manette.sensibilite", s.sensitivity, 50, 200);
@@ -87,7 +93,8 @@ void Settings::save(const fs::path& path) const {
     Values v{{"image.plein_ecran", yes_no(fullscreen)}, {"image.largeur", std::to_string(width)}, {"image.hauteur", std::to_string(height)},
              {"image.echelle", std::to_string(scale)}, {"image.msaa", std::to_string(msaa)}, {"image.filtre_console", yes_no(three_point)},
              {"image.large", yes_no(wide)}, {"image.contours", yes_no(smooth_edges)}, {"jeu.corrections", yes_no(fix_glitches)}, {"image.realisme", std::to_string(realism)},
-             {"image.ombres", std::to_string(shadows)}, {"image.relief", std::to_string(relief)}, {"image.lumieres", std::to_string(lights)}, {"image.eau", std::to_string(water)}, {"image.brume", std::to_string(mist)}, {"image.ciel", std::to_string(sky)}, {"image.herbe", std::to_string(grass)}, {"image.ips", fps == kUnlimited ? "illimite" : std::to_string(fps)}, {"image.api", graphics_api}, {"son.volume", std::to_string(volume)}, {"son.sortie", audio_device},
+             {"image.ombres", std::to_string(shadows)}, {"image.relief", std::to_string(relief)}, {"image.lumieres", std::to_string(lights)}, {"image.eau", std::to_string(water)}, {"image.brume", std::to_string(mist)}, {"image.ciel", std::to_string(sky)}, {"image.herbe", std::to_string(grass)}, {"rayons.actifs", yes_no(rays)}, {"rayons.ombres", std::to_string(ray_shadows)}, {"rayons.reflets", std::to_string(ray_reflections)},
+             {"rayons.lumiere_indirecte", std::to_string(ray_indirect)}, {"rayons.debruitage", std::to_string(ray_smoothing)}, {"image.ips", fps == kUnlimited ? "illimite" : std::to_string(fps)}, {"image.api", graphics_api}, {"son.volume", std::to_string(volume)}, {"son.voix", std::to_string(voices)}, {"son.sortie", audio_device},
              {"manette.zone_morte", std::to_string(dead_zone)}, {"manette.sensibilite", std::to_string(sensitivity)}};
     bindings(v, "clavier.", keyboard);
     bindings(v, "manette.", pad);

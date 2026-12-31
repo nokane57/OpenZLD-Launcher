@@ -678,21 +678,30 @@ void Ui::home() {
     Install& now = *selected();
     const ImVec2 size = ImGui::GetIO().DisplaySize;
     ImGui::SetCursorPos({s(64), std::max(s(84), size.y * 0.13f)});
+    // Petits textes posés sur le paysage : clairs et ombrés, sinon le décor les mange.
+    const auto note = [&](float height, const std::string& words) {
+        const ImVec2 at = ImGui::GetCursorScreenPos();
+        ImGui::PushFont(ui_, height);
+        for (const ImVec2 off : {ImVec2{-1, 0}, {1, 0}, {0, -1}, {0, 1}, {1, 2}})
+            ImGui::GetWindowDrawList()->AddText({at.x + s(off.x), at.y + s(off.y)}, color(theme_->night, 0.6f), words.c_str());
+        ImGui::PopFont();
+        text(ui_, height, color(kInk), words);
+    };
     ImGui::BeginGroup();
     text(italic_, 27, accent(), "The Legend of Zelda");
     text(title_, 70, color(kInk), now.game);
     ImGui::Dummy({0, s(14)});
 
     const bool chosen = this->chosen(now.game), waiting = library_.scanning() && now.rom.empty();
-    if (chosen) text(ui_, 16, color(theme_->dim), "Version détectée : " + now.label());
+    if (chosen) note(16, "Version détectée : " + now.label());
     ImGui::Dummy({0, s(20)});
 
     const bool quiet = library_.busy() && quiet_;
     if (library_.busy() && library_.job() != Job::Play && !quiet) progress_bar(430);
-    else if (library_.adding() || waiting) text(ui_, 16, color(kInk), library_.adding() ? "Identification de la ROM…" : "Recherche de vos ROM…");
+    else if (library_.adding() || waiting) note(16, library_.adding() ? "Identification de la ROM…" : "Recherche de vos ROM…");
     else if (!chosen) {
         if (button("Sélectionner la ROM", true, 260)) choose_rom();
-        text(ui_, 15, color(theme_->dim), "Ou déposez-la dans cette fenêtre. Sa version est reconnue automatiquement,\npuis le jeu est compilé pour ce PC. Le fichier d'origine n'est jamais modifié.");
+        note(15, "Ou déposez-la dans cette fenêtre. Sa version est reconnue automatiquement,\npuis le jeu est compilé pour ce PC. Le fichier d'origine n'est jamais modifié.");
     } else {
         if (button("Jouer", true, 210)) now.compiled ? play(now.id) : prepare(now.id);
         ImGui::SameLine(0, s(14));
@@ -701,7 +710,7 @@ void Ui::home() {
         ImGui::Dummy({0, s(4)});
         const auto played = preferences_.last_played.find(now.id);
         if (quiet) progress_bar(430); // « Jouer » reste possible
-        else text(ui_, 15, color(theme_->dim), played != preferences_.last_played.end() ? "Dernière partie le " + played->second : now.compiled ? "Jamais lancée"
+        else note(15, played != preferences_.last_played.end() ? "Dernière partie le " + played->second : now.compiled ? "Jamais lancée"
                                    : library_.must_install() ? std::format("Le premier lancement télécharge le moteur et le compilateur ({:.0f} Mo), puis traduit votre ROM pour ce PC.\nCela n'a lieu qu'une fois.", double(library_.install_size()) / 1e6)
                                    : "Le premier lancement traduit et compile le jeu pour ce PC. Cela n'a lieu qu'une fois.");
     }

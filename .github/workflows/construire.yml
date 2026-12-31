@@ -43,14 +43,16 @@ jobs:
             $p = Start-Process -Wait -PassThru build/OpenZLD-Launcher-Installation.exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/DIR=`"$dossier`""
             if ($p.ExitCode) { throw "installation : code $($p.ExitCode)" }
           }
-          function Ouvrir($dossier) {
-            $p = Start-Process -Wait -PassThru "$dossier/OpenZLD-Launcher.exe" -WorkingDirectory $env:TEMP -ArgumentList '--script', '60:end'
+          # Ce que fait le launcher pour un joueur : télécharger le moteur et le compilateur, lancé d'un autre dossier.
+          function Moteur($dossier) {
+            $p = Start-Process -Wait -PassThru "$dossier/OpenZLD-Launcher.exe" -WorkingDirectory $env:TEMP -ArgumentList '--installer'
             if ($p.ExitCode) { throw "launcher : code $($p.ExitCode)" }
           }
+          function Present($dossier) { [bool](Get-ChildItem -Recurse -ErrorAction SilentlyContinue "$dossier/data" -Filter ocarina.exe) }
           $ancien = "$env:LOCALAPPDATA/OpenZLD"
           Installer 'D:/Jeux/Open ZLD'
-          Ouvrir 'D:/Jeux/Open ZLD'
-          if (-not (Test-Path 'D:/Jeux/Open ZLD/data')) { throw "rien n'a été écrit sur le disque choisi" }
+          Moteur 'D:/Jeux/Open ZLD'
+          if (-not (Present 'D:/Jeux/Open ZLD')) { throw "rien n'a été écrit sur le disque choisi" }
           if (Test-Path $ancien) { throw "le launcher a écrit hors du dossier choisi" }
           # Une sauvegarde survit à une réinstallation et à la désinstallation.
           New-Item -ItemType Directory -Force 'D:/Jeux/Open ZLD/data/saves' > $null
@@ -64,8 +66,8 @@ jobs:
           Set-Content "$ancien/openzld.cfg" "n64.rom_dir.windows = roms`nn64.rom_dir.linux = roms`ndata_dir = data"
           Set-Content "$ancien/data/saves/essai.sav" 'ancienne'
           Installer 'D:/Jeux/Ancien'
-          Ouvrir 'D:/Jeux/Ancien'
-          if (Test-Path 'D:/Jeux/Ancien/openzld.cfg') { throw "l'ancien dossier n'est plus utilisé" }
+          Moteur 'D:/Jeux/Ancien'
+          if ((Test-Path 'D:/Jeux/Ancien/openzld.cfg') -or (Test-Path 'D:/Jeux/Ancien/data') -or -not (Present $ancien)) { throw "l'ancien dossier n'est plus utilisé" }
           if ((Get-Content "$ancien/data/saves/essai.sav") -ne 'ancienne') { throw 'ancienne sauvegarde perdue' }
       - uses: actions/upload-artifact@v4
         with:

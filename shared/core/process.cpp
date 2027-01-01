@@ -100,7 +100,7 @@ Process::Process(const fs::path& program, const std::vector<std::string>& args, 
     if (impl_->pid == 0) {
         setpgid(0, 0);
         if (!input.empty() && (dup2(feed[0], 0) < 0 || close(feed[1]) != 0)) _exit(127);
-        const int out = open(log.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644);
+        const int out = open(log.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0600);
         if (out < 0 || dup2(out, 1) < 0 || dup2(out, 2) < 0 || chdir(directory.c_str()) != 0) _exit(127);
         execv(argv[0], argv.data());
         _exit(127);

@@ -325,6 +325,8 @@ void Ui::load(Picture& picture, const fs::path& path, int widest) {
 void Ui::draw(Picture& picture, std::span<const uint8_t> data, int widest) {
     if (data.empty()) return;
     int w = 0, h = 0;
+    // Quelques Ko peuvent annoncer une image immense : ses dimensions sont lues avant de la décoder.
+    if (!stbi_info_from_memory(data.data(), int(data.size()), &w, &h, nullptr) || w <= 0 || h <= 0 || int64_t(w) * h > 64'000'000) return;
     stbi_uc* pixels = stbi_load_from_memory(data.data(), int(data.size()), &w, &h, nullptr, 4);
     if (!pixels) return;
     if (const int n = widest ? w / widest : 1; n > 1) { // moyenne de n x n points, écrite sur place
@@ -1175,7 +1177,10 @@ void Ui::look_settings() {
 void Ui::update() {
     const double now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
     account_.update(now);
-    if (updater_) updater_->update(now, preferences_.updates, !library_.busy());
+    if (updater_) {
+        try { updater_->rom_dir(library_.config().n64_rom_dir()); } catch (const std::exception&) {} // aucun dossier choisi
+        updater_->update(now, preferences_.updates, !library_.busy());
+    }
 }
 
 void Ui::open_page(const std::string& url) {

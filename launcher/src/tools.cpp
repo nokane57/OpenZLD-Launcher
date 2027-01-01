@@ -68,7 +68,8 @@ void install(const Package& package, const fs::path& target, bool strip, uint64_
     std::printf("Téléchargement : %s\n", package.url.c_str());
     {
         // HTTPS seulement, redirections comprises ; rien n'est lu avant que l'empreinte soit vérifiée.
-        Process curl(system_program("curl"), {"--proto", "=https", "--proto-redir", "=https", "--fail", "--location", "--silent", "--show-error", "--connect-timeout", "30",
+        Process curl(system_program("curl"), {"-q", "--proto", "=https", "--proto-redir", "=https", "--fail", "--location", "--silent", "--show-error", "--connect-timeout", "30",
+                                              "--speed-limit", "500", "--speed-time", "60", // un serveur muet ne bloque pas l'installation
                                               "--retry", "3", "--max-filesize", std::to_string(package.size), "--output", utf8(archive), package.url}, target.parent_path(), log);
         complete(curl, "téléchargement impossible : vérifiez la connexion à Internet", log, [&] {
             std::error_code ec;

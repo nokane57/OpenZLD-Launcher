@@ -10,7 +10,7 @@ jobs:
   windows:
     runs-on: windows-2022
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - run: ./tools/bibliotheques.ps1
         shell: pwsh
       - uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
@@ -59,6 +59,12 @@ jobs:
           function Present($dossier) { [bool](Get-ChildItem -Recurse -ErrorAction SilentlyContinue "$dossier/data" -Filter ocarina.exe) }
           $ancien = "$env:LOCALAPPDATA/OpenZLD"
           Installer 'D:/Jeux/Open ZLD'
+          # Un autre compte du PC ne peut pas y remplacer le launcher.
+          $droits = (Get-Acl 'D:/Jeux/Open ZLD/OpenZLD-Launcher.exe').Access
+          $droits | Format-Table IdentityReference, FileSystemRights
+          $ecrire = [Security.AccessControl.FileSystemRights]'WriteData, AppendData, Delete, ChangePermissions, TakeOwnership'
+          $autres = $droits | Where-Object { ($_.FileSystemRights -band $ecrire) -and $_.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value -notin 'S-1-5-18', 'S-1-5-32-544', [Security.Principal.WindowsIdentity]::GetCurrent().User.Value }
+          if ($autres -or -not $droits) { throw "dossier ouvert à : $($autres.IdentityReference)" }
           Moteur 'D:/Jeux/Open ZLD'
           if (-not (Present 'D:/Jeux/Open ZLD')) { throw "rien n'a été écrit sur le disque choisi" }
           if (Test-Path $ancien) { throw "le launcher a écrit hors du dossier choisi" }
@@ -77,19 +83,19 @@ jobs:
           Moteur 'D:/Jeux/Ancien'
           if ((Test-Path 'D:/Jeux/Ancien/openzld.cfg') -or (Test-Path 'D:/Jeux/Ancien/data') -or -not (Present $ancien)) { throw "l'ancien dossier n'est plus utilisé" }
           if ((Get-Content "$ancien/data/saves/essai.sav") -ne 'ancienne') { throw 'ancienne sauvegarde perdue' }
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: windows
           if-no-files-found: error
           path: |
             build/OpenZLD-Launcher-windows-portable.zip
             build/OpenZLD-Launcher-Installation.exe
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with: { name: fenetre-windows, path: essai/fenetre.bmp }
   linux:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Paquets
         run: |
           sudo apt-get update -q
@@ -119,14 +125,14 @@ jobs:
           flatpak run --command=sh $app -c 'command -v curl tar xz'
           xvfb-run -a flatpak run --env=SDL_VIDEODRIVER=x11 $app --script '60:shot:/var/data/fenetre.bmp;80:end'
           cp ~/.var/app/$app/data/fenetre.bmp fenetre-flatpak.bmp
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: linux
           if-no-files-found: error
           path: |
             build/OpenZLD-Launcher-linux-amd64.deb
             build/OpenZLD-Launcher.flatpak
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with: { name: fenetre-linux, path: "*.bmp" }
   publier:
     if: startsWith(github.ref, 'refs/tags/v')
@@ -135,7 +141,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with: { pattern: '{windows,linux}', merge-multiple: true, path: sorties }
       - name: Publier
         env:

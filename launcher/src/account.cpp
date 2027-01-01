@@ -7,6 +7,7 @@
 #include <format>
 #include <json/json.hpp>
 #include <random>
+#include <thread>
 #ifdef _WIN32
 #include <windows.h>
 #include <wincrypt.h>
@@ -124,11 +125,24 @@ Account::Account(fs::path data, std::string site) : data_(std::move(data)), dir_
     for (auto& [key, value] : v) if (key.starts_with("envoye.")) sent_.insert(key.substr(7));
 }
 
-void Account::save() {
+Account::~Account() {
+    if (!request_) return;
+    // « Se déconnecter » puis fermer aussitôt : le site doit encore l'apprendre, sinon ce launcher y resterait relié.
+    for (int i = 0; asked_ == Ask::Leave && i < 60 && !request_->exit_code(); i++) std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    request_.reset(); // arrête curl, qui tient encore le fichier
+    std::error_code ec;
+    fs::remove(dir_ / "reponse", ec); // elle peut contenir le jeton
+}
+
+void Account::private_dir() {
     fs::create_directories(dir_);
 #ifndef _WIN32
     fs::permissions(dir_, fs::perms::owner_all);
 #endif
+}
+
+void Account::save() {
+    private_dir();
     std::string text = "# Compte du site OpenZLD. Écrit par le launcher. Ne partagez pas ce fichier.\n";
     if (state_ == State::Linked) {
         text += "site = " + site_ + "\npseudo = " + name_ + "\njeton = " + sealed(token_) + "\ncarnet = " + book_id_ + "\n";
@@ -184,7 +198,7 @@ void Account::ask(Ask what, const char* method, const std::string& path, const s
     if (!body.empty()) in += "header = \"Content-Type: application/json\"\ndata-raw = " + quoted(body) + "\n";
     asked_ = what;
     try {
-        fs::create_directories(dir_);
+        private_dir(); // avant que curl y écrive
         request_ = std::make_unique<Process>(system_program("curl"), std::vector<std::string>{"-q", "--config", "-"}, dir_, dir_ / "reponse", in);
     } catch (const std::exception& e) {
         if (state_ == State::Asking) state_ = State::None;

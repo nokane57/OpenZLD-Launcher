@@ -8,6 +8,10 @@
 #include <thread>
 #ifdef _WIN32
 #include <windows.h>
+#include <aclapi.h>
+#else
+#include <sys/stat.h>
+#include <unistd.h>
 #endif
 
 namespace ozld {
@@ -182,14 +186,42 @@ fs::path user_data_dir() {
     return from_utf8(dir);
 }
 
-Config Config::load() {
+bool owned_here(const fs::path& path) {
+#ifdef _WIN32
+    PSID owner = nullptr;
+    PSECURITY_DESCRIPTOR all = nullptr;
+    if (GetNamedSecurityInfoW(path.c_str(), SE_FILE_OBJECT, OWNER_SECURITY_INFORMATION, &owner, nullptr, nullptr, nullptr, &all) != ERROR_SUCCESS) return false;
+    bool ok = owner && (IsWellKnownSid(owner, WinBuiltinAdministratorsSid) || IsWellKnownSid(owner, WinLocalSystemSid));
+    HANDLE token = nullptr;
+    if (owner && !ok && OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token)) {
+        alignas(TOKEN_USER) BYTE me[sizeof(TOKEN_USER) + SECURITY_MAX_SID_SIZE];
+        DWORD size = 0;
+        ok = GetTokenInformation(token, TokenUser, me, sizeof(me), &size) && EqualSid(owner, reinterpret_cast<TOKEN_USER*>(me)->User.Sid);
+        CloseHandle(token);
+    }
+    LocalFree(all);
+    return ok;
+#else
+    struct stat s {};
+    return stat(path.c_str(), &s) == 0 && (s.st_uid == geteuid() || s.st_uid == 0);
+#endif
+}
+
+Config Config::load(const fs::path& start, bool here) {
     Config cfg;
-    cfg.root = fs::current_path();
+    cfg.root = start;
     for (fs::path dir = cfg.root;; dir = dir.parent_path()) {
-        if (fs::exists(dir / "openzld.cfg")) {
-            cfg.root = dir;
+        const bool sure = here && dir == start;
+        const auto accepted = [&](const fs::path& f) {
+            if (!fs::exists(f)) return false;
+            if (sure || owned_here(f)) return true;
+            std::fprintf(stderr, "ignoré, car il appartient à un autre compte de ce PC : %s\n", utf8(f).c_str());
+            return false;
+        };
+        if (accepted(dir / "openzld.cfg")) {
+            cfg.root = dir, cfg.found = true;
             for (auto& [key, value] : read_values(dir / "openzld.cfg")) cfg.values[key] = value;
-            for (auto& [key, value] : read_values(dir / "openzld.local.cfg")) cfg.values[key] = value;
+            if (accepted(dir / "openzld.local.cfg")) for (auto& [key, value] : read_values(dir / "openzld.local.cfg")) cfg.values[key] = value;
             break;
         }
         if (dir == dir.parent_path()) break;

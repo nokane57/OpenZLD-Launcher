@@ -59,22 +59,16 @@ void save_window(SDL_Renderer* renderer, const std::string& path) {
     if (!ok) throw std::runtime_error("image impossible à enregistrer : " + path);
 }
 
-// Un openzld.cfg près du launcher ou au-dessus rend l'installation portable ; sinon, tout va dans le dossier de l'utilisateur.
-Config load_config(const fs::path& programs) {
-    Config config = Config::load();
-    if (fs::exists(config.root / "openzld.cfg")) return config;
-    const fs::path before = fs::current_path();
-    fs::current_path(programs); // lancé d'ailleurs, par un raccourci par exemple
-    config = Config::load();
-    if (!fs::exists(config.root / "openzld.cfg")) {
-        const fs::path home = user_data_dir() / "OpenZLD";
-        fs::create_directories(home / "roms");
-        if (!fs::exists(home / "openzld.cfg")) write_file(home / "openzld.cfg", std::string("# Écrit par OpenZLD-Launcher.\nn64.rom_dir.windows = roms\nn64.rom_dir.linux = roms\ndata_dir = data\n"));
-        fs::current_path(home);
-        config = Config::load();
-    }
-    fs::current_path(before);
-    return config;
+// Un openzld.cfg à côté du launcher rend l'installation portable. Sinon : celui du dossier courant ou du dossier du launcher, ou au-dessus ;
+// à défaut, tout va dans le dossier de l'utilisateur. `here` : le dossier courant a été choisi par le launcher lui-même.
+Config load_config(const fs::path& programs, bool here = false) {
+    if (fs::exists(programs / "openzld.cfg")) return Config::load(programs);
+    if (const Config config = Config::load(fs::current_path(), here); config.found) return config;
+    if (const Config config = Config::load(programs, false); config.found) return config; // lancé d'ailleurs, par un raccourci par exemple
+    const fs::path home = user_data_dir() / "OpenZLD";
+    fs::create_directories(home / "roms");
+    if (!fs::exists(home / "openzld.cfg")) write_file(home / "openzld.cfg", std::string("# Écrit par OpenZLD-Launcher.\nn64.rom_dir.windows = roms\nn64.rom_dir.linux = roms\ndata_dir = data\n"));
+    return Config::load(home);
 }
 
 // Ce que la mise à jour demande avant de remplacer quoi que ce soit : s'ouvrir ici, et dire qui l'on est.
@@ -94,7 +88,7 @@ int install_main(bool keep) {
     char* base = SDL_GetBasePath();
     const fs::path programs = base ? from_utf8(base).parent_path() : fs::current_path();
     SDL_free(base);
-    const Config config = load_config(programs);
+    const Config config = load_config(programs, keep); // `keep` : lancé par l'ancienne version, d'un dossier choisi par elle
     try { require_apart_from_rom_dir(config.data_dir(), config.n64_rom_dir()); }
     catch (const std::exception& e) { std::fprintf(stderr, "erreur : %s\n", e.what()); return 1; }
     launcher::install_tools(config.data_dir(), programs, keep);
@@ -119,7 +113,7 @@ int launcher_main(const std::vector<std::string>& args) {
     }
     for (size_t i = 0; i < args.size(); i++) if (args[i] == "--apres-maj") i++; else again.push_back(args[i]);
     const bool scripted = !script.empty();
-    if (!scripted && launcher::Tray::hand_over(play)) return 0; // déjà ouvert
+    if (!scripted && updated_from.empty() && launcher::Tray::hand_over(play)) return 0; // déjà ouvert
     launcher::Tray::identify();
     SDL_SetHint(SDL_HINT_WINDOWS_INTRESOURCE_ICON, "1"), SDL_SetHint(SDL_HINT_WINDOWS_INTRESOURCE_ICON_SMALL, "1");
     SDL_SetMainReady();
@@ -143,6 +137,8 @@ int launcher_main(const std::vector<std::string>& args) {
     if (updates && updated_from.empty()) {
         // Une version prête prend la place avant que rien ne s'ouvre. Sinon, les restes de la précédente mise à jour s'effacent.
         try {
+            const launcher::UpdateTurn turn(programs); // un second launcher ouvert pendant un remplacement attend qu'il soit fini
+            if (!scripted && turn.waited() && launcher::Tray::hand_over(play)) { SDL_Quit(); return 0; } // la nouvelle version est ouverte
             launcher::require_replaceable(programs, place.rom_dir);
             if (!launcher::newer(launcher::prepared(programs), launcher::version())) launcher::tidy(programs);
             else if (launcher::Preferences::load(place.data / "launcher.cfg").updates) {
@@ -281,7 +277,11 @@ int launcher_main(const std::vector<std::string>& args) {
     SDL_DestroyRenderer(renderer);
     SDL_DestroyWindow(window);
     SDL_Quit();
-    if (restart) launcher::relaunch(programs, place.data, again);
+    if (restart) {
+        std::optional<launcher::UpdateTurn> turn;
+        try { turn.emplace(programs); } catch (const std::exception&) {} // les fichiers sont déjà en place : il faut redémarrer
+        launcher::relaunch(programs, place.data, again);
+    }
     return 0;
 }
 } // namespace

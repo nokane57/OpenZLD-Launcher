@@ -155,7 +155,11 @@ void read_pack(Mod& mod, const Contents& from, const std::string& base) {
         if (!sheet) throw std::runtime_error("absent");
         if (sheet->size > kMaxText) throw std::runtime_error("trop gros");
         const Bytes text = from.read(*sheet);
-        const nlohmann::json db = nlohmann::json::parse(text.begin(), text.end());
+        // Relire un texte trop imbriqué épuiserait la pile, ce que rien ne rattrape.
+        const nlohmann::json db = nlohmann::json::parse(text.begin(), text.end(), [](int depth, nlohmann::json::parse_event_t, nlohmann::json&) {
+            if (depth > 64) throw std::runtime_error("trop imbriqué");
+            return true;
+        });
         const bool strict = lower(db.dump()).contains("\"stall\"");
         const std::string scheme = db.contains("configuration") ? db["configuration"].value("autoPath", "rice") : "rice";
 

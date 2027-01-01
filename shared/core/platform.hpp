@@ -33,9 +33,11 @@ void update_values(const fs::path& path, const Values& values);
 struct Config {
     Values values;
     fs::path root; // dossier contenant openzld.cfg
+    bool found = false; // faux : aucun openzld.cfg accepté, `root` est alors le dossier de départ
 
-    // Cherche openzld.cfg depuis le dossier courant en remontant.
-    static Config load();
+    // Cherche openzld.cfg depuis `start` en remontant. Un fichier posé par un autre compte du PC est ignoré : il choisirait les programmes à lancer.
+    // `here` : celui de `start` même est accepté sans cette question.
+    static Config load(const fs::path& start = fs::current_path(), bool here = true);
     fs::path n64_rom_dir() const;
     void set_n64_rom_dir(const fs::path& dir); // écrit dans openzld.local.cfg
     // ROM choisie une à une par l'utilisateur ; vide si aucune ne l'a été pour cette version.
@@ -43,6 +45,9 @@ struct Config {
     void set_rom_file(const std::string& profile, const fs::path& path); // idem ; un chemin vide l'oublie
     fs::path data_dir() const;
 };
+
+// Vrai si ce fichier appartient à ce compte ou à l'administration du PC.
+bool owned_here(const fs::path& path);
 
 // Dossier où l'utilisateur garde les données de ses programmes.
 fs::path user_data_dir();

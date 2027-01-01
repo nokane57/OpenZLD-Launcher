@@ -22,6 +22,7 @@ public:
 
     // `site` : https://…, ou http:// vers ce PC pour les essais. Toute autre adresse vaut « pas de site ».
     Account(fs::path data, std::string site);
+    ~Account();
     static std::string checked(std::string site); // vide si l'adresse est refusée
 
     bool available() const { return !site_.empty(); }
@@ -52,6 +53,7 @@ private:
     void failed(const std::string& why, double at_least = 0);
     void forget(const std::string& why); // plus relié
     void save();
+    void private_dir();
     void send_next();
     void look();
 

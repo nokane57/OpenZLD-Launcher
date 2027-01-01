@@ -3,8 +3,8 @@
 [Setup]
 AppId={{8F0B7F5E-6C0E-4C39-9E0B-0D6A1F5B7C21}
 AppName=OpenZLD-Launcher
-AppVersion=0.29.0
-VersionInfoVersion=0.29.0
+AppVersion=0.29.1
+VersionInfoVersion=0.29.1
 AppPublisher=nokane57
 AppPublisherURL=https://github.com/nokane57/OpenZLD-Launcher
 DefaultDirName={localappdata}\Programs\OpenZLD-Launcher
@@ -95,6 +95,35 @@ begin
   Essai := AddBackslash(Haut) + 'openzld-essai';
   Result := CreateDir(Essai);
   if Result then RemoveDir(Essai);
+end;
+
+// Sur un autre disque, un dossier neuf est souvent ouvert à tous les comptes du PC : l'un d'eux pourrait y remplacer le launcher.
+// Seuls l'utilisateur, Windows et les administrateurs y ont alors accès. Un dossier qui contient déjà quelque chose n'est pas touché.
+function Neuf(Dossier: String): Boolean;
+var
+  F: TFindRec;
+begin
+  Result := Length(Dossier) > 3; // jamais la racine d'un disque
+  if Result and FindFirst(AddBackslash(Dossier) + '*', F) then
+    try
+      repeat
+        if (F.Name <> '.') and (F.Name <> '..') then Result := False;
+      until not FindNext(F);
+    finally
+      FindClose(F);
+    end;
+end;
+
+procedure CurStepChanged(Etape: TSetupStep);
+var
+  Code: Integer;
+  Dossier: String;
+begin
+  Dossier := RemoveBackslash(ExpandConstant('{app}'));
+  if (Etape = ssInstall) and Neuf(Dossier) and ForceDirectories(Dossier) then
+    // Sans effet sur un disque sans droits d'accès, comme une clé USB : l'installation continue.
+    Exec(ExpandConstant('{sys}\icacls.exe'), '"' + Dossier + '" /inheritance:r /grant:r "' + GetEnv('USERDOMAIN') + '\' + GetEnv('USERNAME') + ':(OI)(CI)F" *S-1-5-18:(OI)(CI)F *S-1-5-32-544:(OI)(CI)F',
+      '', SW_HIDE, ewWaitUntilTerminated, Code);
 end;
 
 function NextButtonClick(Page: Integer): Boolean;

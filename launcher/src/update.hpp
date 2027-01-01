@@ -40,6 +40,7 @@ public:
     ~Updater();
 
     void update(double now, bool automatic, bool free); // à appeler souvent, ne bloque jamais ; `free` : ni jeu ni compilation en cours
+    void rom_dir(const fs::path& dir) { place_.rom_dir = dir; } // il peut changer pendant que le launcher est ouvert
     void check();                                       // maintenant, même une version écartée
     State state() const { return state_; }
     bool busy() const { return state_ == State::Checking || state_ == State::Downloading || state_ == State::Preparing; }
@@ -69,6 +70,20 @@ private:
     std::shared_ptr<std::atomic<bool>> stop_ = std::make_shared<std::atomic<bool>>(false); // partagé : la préparation peut survivre à cet objet
     bool asked_ = false, checked_ = false;
     double now_ = 0, next_ = 0;
+};
+
+// Un seul launcher à la fois touche aux fichiers de mise à jour de `programs` : un autre attend ici qu'il ait fini.
+class UpdateTurn {
+public:
+    explicit UpdateTurn(const fs::path& programs);
+    ~UpdateTurn();
+    UpdateTurn(const UpdateTurn&) = delete;
+    UpdateTurn& operator=(const UpdateTurn&) = delete;
+    bool waited() const { return waited_; }
+
+private:
+    void* lock_ = nullptr;
+    bool held_ = false, waited_ = false;
 };
 
 // Refuse un launcher rangé parmi les ROM : rien n'y est jamais écrit. `rom_dir` peut être vide.

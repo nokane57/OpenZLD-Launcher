@@ -208,6 +208,7 @@ void Updater::answered() {
     release_ = *found;
     refused_.clear(), notice_.clear();
     if (by_hand_.empty()) {
+        require_replaceable(place_.programs, place_.rom_dir); // le dossier des ROM a pu changer depuis l'ouverture
         try { write_file(work(place_.programs) / "essai", std::string("1")), fs::remove(work(place_.programs) / "essai"); }
         catch (const std::exception&) { by_hand_ = "Windows empêche le launcher d'écrire dans son propre dossier : la mise à jour est à installer à la main."; }
     }
@@ -220,6 +221,7 @@ void Updater::answered() {
 Updater::Outcome Updater::prepare(const Release& release, const Place& place, const std::atomic<bool>& stop) {
     const fs::path dir = work(place.programs), archive = dir / "archive.zip", unpacked = dir / "deballe", target = fresh(place.programs), log = place.data / "mise-a-jour" / "preparation.log";
     try {
+        require_replaceable(place.programs, place.rom_dir);
         const Bytes data = read_file(archive);
         if (data.size() != release.size || sha256(data) != release.sha256) {
             fs::remove(archive);
@@ -290,6 +292,25 @@ void tidy(const fs::path& programs) {
 }
 
 #ifdef _WIN32
+UpdateTurn::UpdateTurn(const fs::path& programs) {
+    std::error_code ec;
+    const fs::path place = fs::weakly_canonical(programs, ec);
+    std::wstring name = (ec ? programs : place).wstring();
+    CharLowerBuffW(name.data(), DWORD(name.size()));
+    const std::string key = sha256(ByteView(reinterpret_cast<const uint8_t*>(name.data()), name.size() * sizeof(wchar_t))).substr(0, 32);
+    lock_ = CreateMutexW(nullptr, FALSE, (L"Local\\OpenZLD-maj-" + std::wstring(key.begin(), key.end())).c_str());
+    if (!lock_) return;
+    const auto wait = [&](DWORD ms) { const DWORD r = WaitForSingleObject(lock_, ms); return r == WAIT_OBJECT_0 || r == WAIT_ABANDONED; };
+    held_ = wait(0);
+    if (!held_) waited_ = true, held_ = wait(90'000); // plus que le délai donné à une nouvelle version pour démarrer
+    if (!held_) { CloseHandle(lock_); throw std::runtime_error("une mise à jour est déjà en cours"); }
+}
+UpdateTurn::~UpdateTurn() {
+    if (!lock_) return;
+    if (held_) ReleaseMutex(lock_);
+    CloseHandle(lock_);
+}
+
 namespace {
 void rename_or_throw(const fs::path& from, const fs::path& to) {
     // Un antivirus peut tenir un fichier neuf quelques instants.
@@ -412,6 +433,8 @@ void record_version(const fs::path& programs, const std::string& at) {
     put(L"DisplayVersion", now);
 }
 #else
+UpdateTurn::UpdateTurn(const fs::path&) {}
+UpdateTurn::~UpdateTurn() = default;
 void swap_in(const fs::path&) { throw std::runtime_error("sous Linux, le launcher est remplacé par le système"); }
 bool relaunch(const fs::path&, const fs::path&, std::vector<std::string>) { return false; }
 void record_version(const fs::path&, const std::string&) {}

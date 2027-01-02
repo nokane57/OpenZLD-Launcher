@@ -620,7 +620,7 @@ void Ui::music() {
     if (music_.ended()) {
         if (at = (at + 1) % tracks_.size(); tracks_.size() == 1) music_.restart();
     }
-    music_.want(tracks_[at], preferences_.playing ? float(preferences_.music) / 100 : 0);
+    music_.want(tracks_[at], preferences_.playing && !hearing_.ear ? float(preferences_.music) / 100 : 0);
 }
 
 void Ui::player() {
@@ -1081,6 +1081,53 @@ void Ui::sound_settings() {
         now = int(it - names.begin());
     }
     if (combo("##sortie", names, now)) settings_.audio_device = now ? names[size_t(now)] : "";
+    microphone_settings();
+}
+
+void Ui::microphone_settings() {
+    row("Ocarina au micro", "Sifflez ou fredonnez un chant que Link a appris. Le micro n'est ouvert que lorsqu'il tient l'ocarina. Rien n'est enregistré ni envoyé.");
+    ImGui::Checkbox("##micro", &settings_.microphone);
+    if (!settings_.microphone) return hearing_.ear.reset();
+    row("Micro", "S'il est débranché, le jeu utilise celui du système. Un casque évite que le jeu s'entende lui-même.");
+    std::vector<std::string> names{"Celui du système"};
+    for (int i = 0; i < SDL_GetNumAudioDevices(1); i++) if (const char* n = SDL_GetAudioDeviceName(i, 1)) names.push_back(n);
+    int now = 0;
+    if (!settings_.input_device.empty()) {
+        auto it = std::ranges::find(names, settings_.input_device);
+        if (it == names.end()) names.push_back(settings_.input_device), it = names.end() - 1;
+        now = int(it - names.begin());
+    }
+    if (combo("##entree", names, now)) settings_.input_device = now ? names[size_t(now)] : "";
+    row("Essai du micro", "Tous les chants des deux jeux sont reconnus ici, appris ou non.");
+    microphone_test();
+}
+
+void Ui::microphone_test() {
+    using State = melody::Heard::State;
+    if (button(hearing_.ear ? "Arrêter l'essai" : "Essayer")) {
+        if (hearing_.ear) hearing_.ear.reset();
+        else hearing_ = {.ear = std::make_unique<melody::Microphone>(settings_.input_device), .device = settings_.input_device, .last = {}, .heard = {}};
+    }
+    if (!hearing_.ear) return;
+    hearing_.drawn = SDL_GetTicks64();
+    if (hearing_.device != settings_.input_device) hearing_.ear = std::make_unique<melody::Microphone>(hearing_.device = settings_.input_device);
+    std::vector<const melody::Song*> all = melody::learned(melody::Game::Ocarina, ~0u);
+    for (const auto* song : melody::learned(melody::Game::Majora, ~0u)) // les chants communs aux deux jeux ne comptent qu'une fois
+        if (std::ranges::none_of(all, [&](auto* s) { return s->notes == song->notes; })) all.push_back(song);
+    hearing_.ear->listen(true, all);
+    const auto h = hearing_.heard = hearing_.ear->hear();
+    if (h.event == melody::Listener::Event::Found && h.song) hearing_.last = std::string("Reconnu : ") + h.song->name;
+    else if (h.event == melody::Listener::Event::Unknown) hearing_.last = "Air non reconnu, recommencez";
+    // Force du son, en décibels : de -60 à 0.
+    const float db = 20 * std::log10(std::max(h.level, 1e-4f)), force = std::clamp(1 + db / 60, 0.f, 1.f);
+    ImGui::Dummy({0, s(4)});
+    ImGui::PushStyleColor(ImGuiCol_PlotHistogram, h.hz > 0 ? accent() : color(theme_->dim, 0.6f));
+    ImGui::ProgressBar(h.state == State::Listening ? force : 0, {-FLT_MIN, s(8)}, "");
+    ImGui::PopStyleColor();
+    static constexpr const char* kNotes[] = {"do", "do dièse", "ré", "ré dièse", "mi", "fa", "fa dièse", "sol", "sol dièse", "la", "la dièse", "si"};
+    const int note = h.hz > 0 ? (int(std::lround(12 * std::log2(h.hz / 440))) % 12 + 21) % 12 : 0;
+    text(ui_, 15, color(theme_->dim), h.state == State::Absent ? "Micro introuvable, ou refusé par le système." : h.state != State::Listening ? "Ouverture du micro…" : h.hz > 0 ? std::string("Note entendue : ") + kNotes[note] : "J'écoute…");
+    text(bold_, 16, color(kInk), hearing_.last.empty() ? "Sifflez un chant, puis faites une courte pause." : hearing_.last);
 }
 
 void Ui::controls_settings() {
@@ -1175,6 +1222,7 @@ void Ui::look_settings() {
 
 
 void Ui::update() {
+    if (hearing_.ear && SDL_GetTicks64() - hearing_.drawn > 500) hearing_.ear.reset();
     const double now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
     account_.update(now);
     if (updater_) {

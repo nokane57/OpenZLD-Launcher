@@ -41,6 +41,8 @@ struct Settings {
     int volume = 100;         // pour cent
     int voices = 100;         // voix des personnages, pour cent du volume ; 0 : aucune
     std::string audio_device; // vide : celui du système
+    bool microphone = false;  // les chants de l'ocarina peuvent être sifflés ou fredonnés
+    std::string input_device; // micro ; vide : celui du système
 
     BindingSet keyboard = default_keyboard(), pad = default_pad();
     int dead_zone = 12, sensitivity = 100; // stick de la manette, pour cent

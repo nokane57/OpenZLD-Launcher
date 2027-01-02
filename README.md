@@ -125,6 +125,7 @@ Tout se règle ou se coupe : le rendu d'origine reste disponible.
 | **Textures et mods** | posez une archive `.zip` dans le dossier et choisissez-la ; aucun pack n'est fourni ([guide](MODS.md)) |
 | **Difficultés** | Facile, Normal, Difficile et Hardcore, choisies en créant une partie ; Normal est le jeu d'origine |
 | **Lancer de rayons** | ombres, lumière et reflets de l'eau, au choix, avec une carte graphique capable et Direct3D 12 |
+| **Ocarina au micro** | sifflez ou fredonnez un chant que Link a appris, il le joue ; à activer dans Paramètres, Son ; le son n'est ni enregistré ni envoyé |
 | **Trophées** | pour les deux jeux, avec un platine |
 | **Commandes** | clavier et manettes, tout est modifiable |
 | **Ambiance** | une illustration par jeu, ou des images de votre ROM ; police et musiques de chaque jeu, tirées de votre ROM |

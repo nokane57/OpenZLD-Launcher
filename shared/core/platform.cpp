@@ -236,18 +236,18 @@ static fs::path expand(const Config& cfg, std::string value) {
 }
 
 #ifdef _WIN32
-static const char* const kRomDirKey = "n64.rom_dir.windows";
+static const std::string kRomDir = ".rom_dir.windows";
 #else
-static const char* const kRomDirKey = "n64.rom_dir.linux";
+static const std::string kRomDir = ".rom_dir.linux";
 #endif
 
 void Config::set_n64_rom_dir(const fs::path& dir) {
-    update_values(root / "openzld.local.cfg", {{kRomDirKey, utf8(dir)}});
-    values[kRomDirKey] = utf8(dir);
+    update_values(root / "openzld.local.cfg", {{"n64" + kRomDir, utf8(dir)}});
+    values["n64" + kRomDir] = utf8(dir);
 }
-fs::path Config::n64_rom_dir() const {
-    std::string value = environment("OPENZLD_N64_ROM_DIR");
-    if (value.empty() && values.contains(kRomDirKey)) value = values.at(kRomDirKey);
+fs::path Config::rom_dir(const std::string& console) const {
+    std::string value = environment(console == "3ds" ? "OPENZLD_3DS_ROM_DIR" : "OPENZLD_N64_ROM_DIR");
+    if (const auto it = values.find(console + kRomDir); value.empty() && it != values.end()) value = it->second;
     if (value.empty()) throw std::runtime_error("répertoire des ROM non configuré (voir openzld.cfg)");
     return expand(*this, value);
 }

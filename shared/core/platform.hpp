@@ -38,7 +38,9 @@ struct Config {
     // Cherche openzld.cfg depuis `start` en remontant. Un fichier posé par un autre compte du PC est ignoré : il choisirait les programmes à lancer.
     // `here` : celui de `start` même est accepté sans cette question.
     static Config load(const fs::path& start = fs::current_path(), bool here = true);
-    fs::path n64_rom_dir() const;
+    // Dossier des ROM d'une console, « n64 » ou « 3ds ». Lève une erreur s'il n'est pas configuré.
+    fs::path rom_dir(const std::string& console) const;
+    fs::path n64_rom_dir() const { return rom_dir("n64"); }
     void set_n64_rom_dir(const fs::path& dir); // écrit dans openzld.local.cfg
     // ROM choisie une à une par l'utilisateur ; vide si aucune ne l'a été pour cette version.
     fs::path rom_file(const std::string& profile) const;

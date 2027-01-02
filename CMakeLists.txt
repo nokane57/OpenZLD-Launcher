@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(OpenZLD-Launcher VERSION 0.29.1 LANGUAGES C CXX)
+project(OpenZLD-Launcher VERSION 0.30.0 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
@@ -12,6 +12,8 @@ target_link_libraries(ozld_settings PUBLIC ozld_core)
 add_library(ozld_trophies STATIC shared/trophies/trophies.cpp)
 target_include_directories(ozld_trophies PUBLIC shared/trophies)
 target_link_libraries(ozld_trophies PUBLIC ozld_core)
+add_library(ozld_melody STATIC shared/ocarina/melody.cpp)
+target_include_directories(ozld_melody PUBLIC shared/ocarina)
 add_subdirectory(launcher)
 
 if(UNIX) # .deb et Flatpak

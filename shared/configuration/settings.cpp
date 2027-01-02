@@ -82,6 +82,8 @@ Settings Settings::load(const fs::path& path) {
     number(v, "son.volume", s.volume, 0, 100);
     number(v, "son.voix", s.voices, 0, 100);
     if (const auto it = v.find("son.sortie"); it != v.end()) s.audio_device = it->second;
+    flag(v, "son.micro", s.microphone);
+    if (const auto it = v.find("son.entree"); it != v.end()) s.input_device = it->second;
     number(v, "manette.zone_morte", s.dead_zone, 0, 60);
     number(v, "manette.sensibilite", s.sensitivity, 50, 200);
     bindings(v, "clavier.", s.keyboard);
@@ -94,7 +96,7 @@ void Settings::save(const fs::path& path) const {
              {"image.echelle", std::to_string(scale)}, {"image.msaa", std::to_string(msaa)}, {"image.filtre_console", yes_no(three_point)},
              {"image.large", yes_no(wide)}, {"image.contours", yes_no(smooth_edges)}, {"jeu.corrections", yes_no(fix_glitches)}, {"image.realisme", std::to_string(realism)},
              {"image.ombres", std::to_string(shadows)}, {"image.relief", std::to_string(relief)}, {"image.lumieres", std::to_string(lights)}, {"image.eau", std::to_string(water)}, {"image.brume", std::to_string(mist)}, {"image.ciel", std::to_string(sky)}, {"image.herbe", std::to_string(grass)}, {"rayons.actifs", yes_no(rays)}, {"rayons.ombres", std::to_string(ray_shadows)}, {"rayons.reflets", std::to_string(ray_reflections)},
-             {"rayons.lumiere_indirecte", std::to_string(ray_indirect)}, {"rayons.debruitage", std::to_string(ray_smoothing)}, {"image.ips", fps == kUnlimited ? "illimite" : std::to_string(fps)}, {"image.api", graphics_api}, {"son.volume", std::to_string(volume)}, {"son.voix", std::to_string(voices)}, {"son.sortie", audio_device},
+             {"rayons.lumiere_indirecte", std::to_string(ray_indirect)}, {"rayons.debruitage", std::to_string(ray_smoothing)}, {"image.ips", fps == kUnlimited ? "illimite" : std::to_string(fps)}, {"image.api", graphics_api}, {"son.volume", std::to_string(volume)}, {"son.voix", std::to_string(voices)}, {"son.sortie", audio_device}, {"son.micro", yes_no(microphone)}, {"son.entree", input_device},
              {"manette.zone_morte", std::to_string(dead_zone)}, {"manette.sensibilite", std::to_string(sensitivity)}};
     bindings(v, "clavier.", keyboard);
     bindings(v, "manette.", pad);

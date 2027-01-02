@@ -15,7 +15,7 @@ add_library(launcher_core STATIC src/account.cpp src/library.cpp src/tools.cpp s
 target_compile_definitions(launcher_core PRIVATE OPENZLD_VERSION="${PROJECT_VERSION}")
 target_include_directories(launcher_core SYSTEM PRIVATE ${contrib}) # lecture du JSON
 target_include_directories(launcher_core PUBLIC src PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
-target_link_libraries(launcher_core PUBLIC ozld_n64 ozld_settings ozld_mods ozld_trophies)
+target_link_libraries(launcher_core PUBLIC ozld_n64 ozld_settings ozld_mods ozld_trophies ozld_melody)
 if(WIN32)
   target_link_libraries(launcher_core PUBLIC d3d11 dxgi d3dcompiler advapi32 crypt32) # composants de Windows, pour mesurer la carte graphique et protéger le jeton du compte
 endif()

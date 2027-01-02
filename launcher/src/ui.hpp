@@ -3,6 +3,7 @@
 #include "bindings.hpp"
 #include "hardware.hpp"
 #include "library.hpp"
+#include "microphone.hpp"
 #include "mods.hpp"
 #include "music.hpp"
 #include "tray.hpp"
@@ -13,6 +14,7 @@
 #include <functional>
 #include <future>
 #include <imgui.h>
+#include <memory>
 #include <set>
 #include <span>
 #include <utility>
@@ -123,6 +125,8 @@ private:
     void ray_settings();
     void texture_settings();
     void sound_settings();
+    void microphone_settings();
+    void microphone_test();
     void controls_settings();
     void look_settings();
     void account_settings();
@@ -181,6 +185,13 @@ private:
     std::map<std::string, Picture> mod_pictures_, game_pictures_, decors_;
     bool forget_pictures_ = false;
     Music music_;
+    // Essai du micro : ouvert à la demande du joueur, fermé dès que l'onglet Son n'est plus à l'écran.
+    struct {
+        std::unique_ptr<melody::Microphone> ear;
+        std::string device, last; // micro essayé ; dernier air entendu
+        melody::Heard heard;
+        uint64_t drawn = 0;       // dernier affichage, en ms
+    } hearing_;
     const Theme* theme_;
     std::vector<fs::path> tracks_; // liste d'écoute du jeu affiché
     std::map<std::string, size_t> track_; // jeu -> place dans sa liste
